@@ -1,0 +1,52 @@
+[tools]
+bun = "1.4.5"
+node = "lts"
+hk = "2.11.0"
+"aqua:jdx/jactionlint" = "2.6.0"
+zizmor = "1.31.1"
+
+[hooks]
+postinstall = "hk install --mise"
+
+[tasks.check]
+run = "bun run vp check"
+
+[tasks.typecheck]
+run = "bun run typecheck"
+
+[tasks.build]
+run = "bun run build"
+
+[tasks.test]
+run = "bun run test"
+
+[tasks.smoke]
+run = "bun run smoke"
+
+[tasks.lint-workflows]
+run = """
+jactionlint --profile default .github/workflows/*.yml
+zizmor --no-online-audits .github/workflows
+"""
+
+[tasks.conventions]
+run = '''
+for f in CLAUDE.md GEMINI.md .cursorrules .windsurfrules .clinerules CONTEXT.md; do
+  if [ -e "$f" ]; then echo "forbidden agent or legacy context file: $f (use AGENTS.md / GLOSSARY.md)"; exit 1; fi
+done
+files=$(find src -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' \) ! -name '*.test.*' ! -name '*.spec.*' 2>/dev/null)
+if [ -n "$files" ]; then
+  total=$(printf '%s\n' "$files" | xargs cat | grep -cv '^[[:space:]]*$' || true)
+  comments=$(printf '%s\n' "$files" | xargs cat | grep -cE '^[[:space:]]*(//|/\*|\*)' || true)
+  if [ "$total" -gt 0 ] && [ "$comments" -gt $((total * 21 / 100)) ]; then
+    echo "comment budget exceeded: $comments comment lines > 21% of $total code lines"; exit 1
+  fi
+fi
+'''
+
+[tasks.gate]
+run = [
+  "mise run check ::: typecheck ::: lint-workflows ::: conventions",
+  "mise run build",
+  "mise run test ::: smoke",
+]
