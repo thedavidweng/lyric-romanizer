@@ -136,6 +136,27 @@ describe('built-in batch optimization', () => {
     expect(hoisted.mockConvert).toHaveBeenCalledTimes(1);
   });
 
+  it('uses available dialect engines when another dialect loader fails', async () => {
+    vi.doMock('to-jyutping', () => {
+      throw new Error('jyutping unavailable');
+    });
+    vi.resetModules();
+    const { createRomanizer: freshCreate } = await import('../src/romanizer.js');
+
+    const mandarin = await freshCreate().romanizeLines(['你好'], { script: 'chinese' });
+    expect(mandarin.fallbacks).toEqual([false]);
+    expect(mandarin.lines[0]).toBe('nǐ hǎo');
+
+    const cantonese = await freshCreate().romanizeLines(['你好'], {
+      script: 'chinese',
+      dialect: 'cantonese',
+    });
+    expect(cantonese.fallbacks).toEqual([false]);
+    expect(cantonese.lines[0]).toBe('nǐ hǎo');
+    vi.doUnmock('to-jyutping');
+    vi.resetModules();
+  });
+
   it('returns a plain string from a warmed synchronous built-in engine', async () => {
     const engines = createDefaultEngines('mock://dict');
     await engines.korean.warmup();
@@ -202,7 +223,9 @@ describe('universal-fallback observability', () => {
   });
 
   it('retries a failed lazy engine initialization on the next call', async () => {
-    hoisted.mockInit.mockRejectedValueOnce(new Error('dict fetch failed'));
+    hoisted.mockInit
+      .mockRejectedValueOnce(new Error('dict fetch failed'))
+      .mockRejectedValueOnce(new Error('dict fetch failed again'));
     const romanizer = createRomanizer({ japaneseDictPath: 'mock://dict' });
 
     const fallback = await romanizer.romanizeLines(['ありがとう'], { script: 'japanese' });
@@ -212,7 +235,7 @@ describe('universal-fallback observability', () => {
     const recovered = await romanizer.romanizeLines(['ありがとう'], { script: 'japanese' });
     expect(recovered.fallbacks).toEqual([false]);
     expect(recovered.lines[0]).toBe('jp:ありがとう');
-    expect(hoisted.mockInit).toHaveBeenCalledTimes(2);
+    expect(hoisted.mockInit).toHaveBeenCalledTimes(3);
   });
 });
 

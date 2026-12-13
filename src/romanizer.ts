@@ -1,7 +1,6 @@
 import { NON_LATIN_SCRIPT_RE, detectScript } from './detector.js';
 import {
   createDefaultEngines,
-  fallbackRomanization,
   peekBatchCache,
   resolveEngineLine,
   type BatchCache,
@@ -78,8 +77,7 @@ class DefaultRomanizer implements Romanizer {
 
     const entry = this.defaultEngines[script as EngineScript];
     const isBuiltIn = entry !== undefined && engine === entry.romanize;
-    let warmupFailed = false;
-    if (isBuiltIn) await entry.warmup().catch(() => (warmupFailed = true));
+    if (isBuiltIn) await entry.warmup().catch(() => undefined);
 
     const context = { dialect: options?.dialect ?? 'mandarin' } as const;
     const outLines = Array.from({ length: lines.length }) as string[];
@@ -94,14 +92,12 @@ class DefaultRomanizer implements Romanizer {
         cached ??
         (isTrivialLine(line) || isLatinNoop(line)
           ? { text: line, fallback: false }
-          : warmupFailed
-            ? fallbackRomanization(line)
-            : resolveEngineLine(
-                line,
-                engine as RomanizeEngine,
-                context,
-                isBuiltIn ? cache : undefined,
-              ));
+          : resolveEngineLine(
+              line,
+              engine as RomanizeEngine,
+              context,
+              isBuiltIn ? cache : undefined,
+            ));
       if (resolution instanceof Promise) {
         pending.push(
           resolution.then((resolvedLine) => {
