@@ -128,3 +128,91 @@ describe('requiresExternalRomanization (light entry)', () => {
     }
   });
 });
+
+describe('detector edge cases', () => {
+  it('handles empty arrays and empty lines', () => {
+    expect(detectScript([])).toBe('other');
+    expect(detectScript(['', '', ''])).toBe('other');
+    expect(isLatinScript([])).toBe(false);
+    expect(isLatinScript([''])).toBe(false);
+  });
+
+  it('detects accented latin as latin', () => {
+    expect(detectScript(['Café naïve résumé übermensch'])).toBe('latin');
+    expect(isLatinScript(['Café naïve résumé'])).toBe(true);
+    expect(detectScript(['àéîõü'])).toBe('latin');
+  });
+
+  it('detects every scored and external script', () => {
+    const samples: Array<[string, string]> = [
+      ['japanese', 'こんにちは'],
+      ['chinese', '你好'],
+      ['korean', '안녕'],
+      ['cyrillic', 'Привет'],
+      ['devanagari', 'नमस्ते'],
+      ['gujarati', 'નમસ્તે'],
+      ['gurmukhi', 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ'],
+      ['telugu', 'నమస్తే'],
+      ['kannada', 'ನಮಸ್ತೆ'],
+      ['odia', 'ନମସ୍କାର'],
+      ['tamil', 'வணக்கம்'],
+      ['malayalam', 'നമസ്കാരം'],
+      ['bengali', 'নমস্কার'],
+      ['arabic', 'مرحبا'],
+      ['hebrew', 'שלום'],
+      ['thai', 'สวัสดี'],
+      ['latin', 'Hello'],
+      ['other', '12345'],
+    ];
+    for (const [script, sample] of samples) {
+      expect(detectScript([sample])).toBe(script);
+    }
+  });
+
+  it('short-circuits on kana in a late line', () => {
+    const lines = Array.from({ length: 50 }, () => '你好世界你好世界');
+    lines.push('ひらがな');
+    expect(detectScript(lines)).toBe('japanese');
+  });
+
+  it('handles astral-plane emoji mixed with latin', () => {
+    expect(detectScript(['Hello 🌍 world 🎉'])).toBe('latin');
+    expect(isLatinScript(['Hello 🌍 world'])).toBe(true);
+    expect(detectScript(['🌍🎉🚀'])).toBe('other');
+    expect(isLatinScript(['🌍🎉'])).toBe(false);
+  });
+
+  it('keeps tie-break priority across multiple tied scripts', () => {
+    // one Han char + one Hangul char: chinese precedes korean in metadata order
+    expect(detectScript(['你안'])).toBe('chinese');
+    // cyrillic precedes thai
+    expect(detectScript(['\u0401\u0e01'])).toBe('cyrillic');
+  });
+
+  it('scoring beats tie-break when counts differ', () => {
+    expect(detectScript(['你好안'])).toBe('chinese');
+    expect(detectScript(['你안안'])).toBe('korean');
+  });
+
+  it('treats kana as japanese even with heavier Han count', () => {
+    expect(detectScript(['你好世界你好世界', 'か'])).toBe('japanese');
+  });
+});
+
+describe('detector robustness regressions', () => {
+  it('treats sparse array slots as empty, matching join semantics', () => {
+    const sparse = ['Hello', undefined, 'world'] as unknown as string[];
+    expect(detectScript(sparse)).toBe('latin');
+    expect(isLatinScript(sparse)).toBe(true);
+    expect(detectScript([undefined] as unknown as string[])).toBe('other');
+  });
+
+  it('recognizes an astral letter split across two lines', () => {
+    // U+20000 (a CJK extension B ideograph is in a script range — use an
+    // astral letter outside every detection range instead): U+10400 DESERET
+    const pair = String.fromCodePoint(0x10400);
+    const split = [pair[0], pair[1]];
+    expect(detectScript(split)).toBe('latin');
+    expect(isLatinScript(split)).toBe(true);
+  });
+});

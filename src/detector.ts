@@ -15,10 +15,10 @@ type ScriptMeta = {
 
 // Single source of truth for per-script knowledge on the light (engine-free)
 // side of the packaging seam: detection ranges and local/external
-// classification. SCRIPT_SCORES, NON_LATIN_SCRIPT_RE, and
-// requiresExternalRomanization are all derived from this table, and the
-// engine table in romanizer.ts is compile-time checked against the
-// classification, so adding a script here is the single detector-side edit.
+// classification. NON_LATIN_SCRIPT_RE and requiresExternalRomanization are
+// derived from this table, and the engine table in romanizer.ts is
+// compile-time checked against the classification, so adding a script here is
+// the single detector-side edit.
 //
 // Entry order is load-bearing: it is the tie-break priority of detectScript —
 // on an equal character count, the earlier entry wins.
@@ -82,13 +82,38 @@ function mergeRanges(ranges: readonly CodeRange[]): CodeRange[] {
 
 const METADATA_ENTRIES = Object.entries(SCRIPT_METADATA) as Array<[ScriptType, ScriptMeta]>;
 
-const DEFINITIVE_SCRIPTS: Array<readonly [ScriptType, RegExp]> = METADATA_ENTRIES.filter(
-  ([, meta]) => meta.definitive,
-).map(([script, meta]) => [script, new RegExp(`[${characterClass(meta.ranges)}]`)] as const);
-
-const SCRIPT_SCORES: Array<readonly [ScriptType, RegExp]> = METADATA_ENTRIES.filter(
+// Scored scripts in tie-break priority order: SCRIPT_METADATA entry order,
+// definitive scripts excluded (they short-circuit instead of scoring).
+const SCORED_SCRIPTS: Array<readonly [ScriptType, ScriptMeta]> = METADATA_ENTRIES.filter(
   ([, meta]) => meta.ranges.length > 0 && !meta.definitive,
-).map(([script, meta]) => [script, new RegExp(`[${characterClass(meta.ranges)}]`, 'g')] as const);
+);
+
+// BMP lookup table derived once from SCRIPT_METADATA. Encoding: 0 = no script,
+// 1..N = index+1 of the scored script in SCORED_SCRIPTS order,
+// 0x80 | idx = definitive script (idx into DEFINITIVE_INDEX order).
+const SCRIPT_LUT = new Uint8Array(0x10000);
+const DEFINITIVE_SCRIPTS_LIST: Array<readonly [ScriptType, ScriptMeta]> = METADATA_ENTRIES.filter(
+  ([, meta]) => meta.definitive,
+);
+
+let MIN_SCRIPT_CP = 0x10000;
+let MAX_SCRIPT_CP = 0;
+for (const [, meta] of METADATA_ENTRIES) {
+  for (const [start, end] of meta.ranges) {
+    if (start < MIN_SCRIPT_CP) MIN_SCRIPT_CP = start;
+    if (end > MAX_SCRIPT_CP) MAX_SCRIPT_CP = end;
+  }
+}
+for (let i = 0; i < SCORED_SCRIPTS.length; i++) {
+  for (const [start, end] of SCORED_SCRIPTS[i][1].ranges) {
+    for (let cp = start; cp <= end; cp++) SCRIPT_LUT[cp] = i + 1;
+  }
+}
+for (let i = 0; i < DEFINITIVE_SCRIPTS_LIST.length; i++) {
+  for (const [start, end] of DEFINITIVE_SCRIPTS_LIST[i][1].ranges) {
+    for (let cp = start; cp <= end; cp++) SCRIPT_LUT[cp] = 0x80 | (i + 1);
+  }
+}
 
 // Derived union of every detectable range. Also consumed by the extension
 // content script's "latin fast path" during mode switching — deriving it from
@@ -99,25 +124,65 @@ export const NON_LATIN_SCRIPT_RE = new RegExp(
 );
 
 export function isLatinScript(lines: readonly string[]): boolean {
-  const text = lines.join('');
-  return !NON_LATIN_SCRIPT_RE.test(text) && LETTER_RE.test(text);
+  let hasAsciiLetter = false;
+  let hasNonAscii = false;
+  for (const line of lines) {
+    if (line === undefined) continue;
+    for (let i = 0; i < line.length; i++) {
+      const cp = line.charCodeAt(i);
+      if (cp < 0x80) {
+        if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) hasAsciiLetter = true;
+        continue;
+      }
+      hasNonAscii = true;
+      if (cp >= MIN_SCRIPT_CP && cp <= MAX_SCRIPT_CP && SCRIPT_LUT[cp] !== 0) return false;
+    }
+  }
+  if (hasAsciiLetter) return true;
+  if (!hasNonAscii) return false;
+  // Accented latin letters count as letters, symbols like ♪ do not.
+  return LETTER_RE.test(lines.join(''));
 }
 
+const scoreBuffer = new Uint32Array(SCORED_SCRIPTS.length);
+
 export function detectScript(lines: readonly string[]): ScriptType {
-  const text = lines.join('');
+  scoreBuffer.fill(0);
+  let hasAsciiLetter = false;
+  let hasNonAscii = false;
 
-  for (const [script, pattern] of DEFINITIVE_SCRIPTS) {
-    if (pattern.test(text)) return script;
+  for (const line of lines) {
+    if (line === undefined) continue;
+    for (let i = 0; i < line.length; i++) {
+      const cp = line.charCodeAt(i);
+      if (cp < 0x80) {
+        if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) hasAsciiLetter = true;
+        continue;
+      }
+      hasNonAscii = true;
+      if (cp < MIN_SCRIPT_CP || cp > MAX_SCRIPT_CP) continue;
+      const cell = SCRIPT_LUT[cp];
+      if (cell === 0) continue;
+      if (cell & 0x80) return DEFINITIVE_SCRIPTS_LIST[(cell & 0x7f) - 1][0];
+      scoreBuffer[cell - 1]++;
+    }
   }
 
-  let best: readonly [ScriptType, number] = ['other', 0];
-  for (const [script, pattern] of SCRIPT_SCORES) {
-    const score = (text.match(pattern) ?? []).length;
-    if (score > best[1]) best = [script, score];
+  let bestIndex = -1;
+  let bestScore = 0;
+  for (let i = 0; i < SCORED_SCRIPTS.length; i++) {
+    if (scoreBuffer[i] > bestScore) {
+      bestScore = scoreBuffer[i];
+      bestIndex = i;
+    }
   }
+  if (bestIndex >= 0) return SCORED_SCRIPTS[bestIndex][0];
 
-  if (best[1] > 0) return best[0];
-  return LETTER_RE.test(text) ? 'latin' : 'other';
+  if (hasAsciiLetter) return 'latin';
+  // Joined test so a letter whose surrogate pair is split across lines is
+  // still recognized; this fallback only runs for non-ASCII input.
+  if (hasNonAscii && LETTER_RE.test(lines.join(''))) return 'latin';
+  return 'other';
 }
 
 export function requiresExternalRomanization(script: ScriptType): boolean {
