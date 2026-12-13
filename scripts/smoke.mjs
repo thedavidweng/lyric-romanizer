@@ -49,19 +49,21 @@ check(
 
 const romanizer = createRomanizer();
 
-for (const [script, lines, dialect, expected] of EXPECTED) {
-  const result = await romanizer.romanizeLines(lines, { script, dialect });
-  check(
-    `engine:${script}${dialect ? `/${dialect}` : ''}`,
-    JSON.stringify(result.lines) === JSON.stringify(expected),
-    `expected ${JSON.stringify(expected)}, got ${JSON.stringify(result.lines)}`,
-  );
-  check(
-    `fallbacks:${script}`,
-    result.fallbacks?.every((f) => f === false) === true,
-    `engine degraded to the universal fallback: ${JSON.stringify(result.fallbacks)}`,
-  );
-}
+await Promise.all(
+  EXPECTED.map(async ([script, lines, dialect, expected]) => {
+    const result = await romanizer.romanizeLines(lines, { script, dialect });
+    check(
+      `engine:${script}${dialect ? `/${dialect}` : ''}`,
+      JSON.stringify(result.lines) === JSON.stringify(expected),
+      `expected ${JSON.stringify(expected)}, got ${JSON.stringify(result.lines)}`,
+    );
+    check(
+      `fallbacks:${script}`,
+      result.fallbacks?.every((f) => f === false) === true,
+      `engine degraded to the universal fallback: ${JSON.stringify(result.fallbacks)}`,
+    );
+  }),
+);
 
 // The universal transliteration engine backs the fallback path.
 const fallbackRomanizer = createRomanizer({
@@ -102,51 +104,61 @@ const withAdapter = createRomanizer({ engines: { arabic: (line) => `api:${line}`
 const adapted = await withAdapter.romanizeLines(['مرحبا']);
 check('external:adapter', adapted.lines[0] === 'api:مرحبا', `got ${JSON.stringify(adapted.lines)}`);
 
-// The ./detector subpath must load standalone and stay engine-free.
-const detector = await import('../dist/detector.js');
-check('detector:detectScript', detector.detectScript(['สวัสดี']) === 'thai', 'thai detection failed');
-check(
-  'detector:classification',
-  detector.requiresExternalRomanization('arabic') === true,
-  'expected true',
-);
-check('detector:regex', detector.NON_LATIN_SCRIPT_RE.test('สวัสดี') === true, 'expected true');
+await Promise.all([
+  // The ./detector subpath must load standalone and stay engine-free.
+  (async () => {
+    const detector = await import('../dist/detector.js');
+    check(
+      'detector:detectScript',
+      detector.detectScript(['สวัสดี']) === 'thai',
+      'thai detection failed',
+    );
+    check(
+      'detector:classification',
+      detector.requiresExternalRomanization('arabic') === true,
+      'expected true',
+    );
+    check('detector:regex', detector.NON_LATIN_SCRIPT_RE.test('สวัสดี') === true, 'expected true');
 
-const detectorSource = readFileSync(new URL('../dist/detector.js', import.meta.url), 'utf8');
-const detectorImports = detectorSource.match(/^\s*import[\s({]|[^.\w]import\s*\(/gm) ?? [];
-check(
-  'detector:engine-free',
-  detectorImports.length === 0,
-  `dist/detector.js must import nothing (found ${detectorImports.length}: ${detectorImports.join(', ')})`,
-);
+    const detectorSource = readFileSync(new URL('../dist/detector.js', import.meta.url), 'utf8');
+    const detectorImports = detectorSource.match(/^\s*import[\s({]|[^.\w]import\s*\(/gm) ?? [];
+    check(
+      'detector:engine-free',
+      detectorImports.length === 0,
+      `dist/detector.js must import nothing (found ${detectorImports.length}: ${detectorImports.join(', ')})`,
+    );
+  })(),
 
-// The ./dict subpath is Node/build-time only: it locates kuromoji's dictionary
-// so a desktop consumer can vendor it. It must not pull any engine.
-const dict = await import('../dist/dict.js');
-check(
-  'dict:package',
-  dict.KUROMOJI_PACKAGE === '@sglkc/kuromoji',
-  `got ${JSON.stringify(dict.KUROMOJI_PACKAGE)}`,
-);
-check(
-  'dict:files',
-  Array.isArray(dict.KUROMOJI_DICT_FILES) && dict.KUROMOJI_DICT_FILES.includes('base.dat.gz'),
-  'missing base.dat.gz',
-);
-const dictDir = dict.resolveKuromojiDictDir();
-check(
-  'dict:resolves',
-  typeof dictDir === 'string' && dictDir.includes('kuromoji'),
-  `got ${JSON.stringify(dictDir)}`,
-);
+  // The ./dict subpath is Node/build-time only: it locates kuromoji's dictionary
+  // so a desktop consumer can vendor it. It must not pull any engine.
+  (async () => {
+    const dict = await import('../dist/dict.js');
+    check(
+      'dict:package',
+      dict.KUROMOJI_PACKAGE === '@sglkc/kuromoji',
+      `got ${JSON.stringify(dict.KUROMOJI_PACKAGE)}`,
+    );
+    check(
+      'dict:files',
+      Array.isArray(dict.KUROMOJI_DICT_FILES) && dict.KUROMOJI_DICT_FILES.includes('base.dat.gz'),
+      'missing base.dat.gz',
+    );
+    const dictDir = dict.resolveKuromojiDictDir();
+    check(
+      'dict:resolves',
+      typeof dictDir === 'string' && dictDir.includes('kuromoji'),
+      `got ${JSON.stringify(dictDir)}`,
+    );
 
-const dictSource = readFileSync(new URL('../dist/dict.js', import.meta.url), 'utf8');
-const dictFrom = [...dictSource.matchAll(/from ['"]([^'"]+)['"]/g)].map((match) => match[1]);
-check(
-  'dict:node-only',
-  dictFrom.length > 0 && dictFrom.every((specifier) => specifier.startsWith('node:')),
-  `dist/dict.js may only import node: built-ins (found ${dictFrom.join(', ') || 'none'})`,
-);
+    const dictSource = readFileSync(new URL('../dist/dict.js', import.meta.url), 'utf8');
+    const dictFrom = [...dictSource.matchAll(/from ['"]([^'"]+)['"]/g)].map((match) => match[1]);
+    check(
+      'dict:node-only',
+      dictFrom.length > 0 && dictFrom.every((specifier) => specifier.startsWith('node:')),
+      `dist/dict.js may only import node: built-ins (found ${dictFrom.join(', ') || 'none'})`,
+    );
+  })(),
+]);
 
 if (failures.length > 0) {
   console.error(`smoke FAILED (${failures.length}):`);

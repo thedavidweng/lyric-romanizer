@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 const hoisted = vi.hoisted(() => {
   const analyzerCtor = vi.fn(function MockKuromojiAnalyzer(this: { opts: unknown }, opts: unknown) {
@@ -27,16 +27,23 @@ vi.mock('to-jyutping', () => ({
 }));
 
 import { createRomanizer } from '../src/romanizer.js';
-import { UnsupportedRomanizationError } from '../src/types.js';
+import { UnsupportedRomanizationError, type ScriptType } from '../src/types.js';
+
+const LOCAL_ENGINE_GOLDENS: ReadonlyArray<readonly [ScriptType, string, string]> = [
+  ['chinese', '你好', 'nǐ hǎo'],
+  ['korean', '안녕하세요', 'annyeonghaseyo'],
+  ['cyrillic', 'Привет', 'Privet'],
+  ['devanagari', 'नमस्ते', 'namaste'],
+  ['gujarati', 'નમસ્તે', 'namaste'],
+  ['gurmukhi', 'ਨਮਸਤੇ', 'namasate'],
+  ['telugu', 'నమస్తే', 'namaste'],
+  ['kannada', 'ನಮಸ್ತೇ', 'namaste'],
+  ['odia', 'ନମସ୍ତେ', 'namaste'],
+  ['tamil', 'வணக்கம்', 'vanakkam'],
+  ['thai', 'สวัสดี', 'swasdi'],
+];
 
 describe('romanizer', () => {
-  beforeEach(() => {
-    hoisted.analyzerCtor.mockClear();
-    hoisted.mockInit.mockClear();
-    hoisted.mockConvert.mockClear();
-    hoisted.mockGetJyutpingText.mockClear();
-  });
-
   it('returns no-op for latin lines', async () => {
     const romanizer = createRomanizer();
     const result = await romanizer.romanizeLines(['Hello world']);
@@ -44,22 +51,16 @@ describe('romanizer', () => {
     expect(result.lines).toEqual(['Hello world']);
   });
 
-  it('romanizes chinese, korean, cyrillic, indic, tamil and thai locally', async () => {
+  it('romanizes every offline local engine against golden output', async () => {
     const romanizer = createRomanizer();
+    const results = await Promise.all(
+      LOCAL_ENGINE_GOLDENS.map(([script, input]) => romanizer.romanizeLines([input], { script })),
+    );
 
-    const chinese = await romanizer.romanizeLines(['你好'], { script: 'chinese' });
-    const korean = await romanizer.romanizeLines(['안녕하세요'], { script: 'korean' });
-    const cyrillic = await romanizer.romanizeLines(['Привет'], { script: 'cyrillic' });
-    const devanagari = await romanizer.romanizeLines(['नमस्ते'], { script: 'devanagari' });
-    const tamil = await romanizer.romanizeLines(['வணக்கம்'], { script: 'tamil' });
-    const thai = await romanizer.romanizeLines(['สวัสดี'], { script: 'thai' });
-
-    expect(chinese.lines[0]).not.toMatch(/[\u4E00-\u9FFF]/);
-    expect(korean.lines[0]).not.toMatch(/[\uAC00-\uD7AF]/);
-    expect(cyrillic.lines[0]).not.toMatch(/[\u0400-\u04FF]/);
-    expect(devanagari.lines[0]).not.toMatch(/[\u0900-\u097F]/);
-    expect(tamil.lines[0]).not.toMatch(/[\u0B80-\u0BFF]/);
-    expect(thai.lines[0]).not.toMatch(/[\u0E00-\u0E7F]/);
+    expect(results.map((result) => result.lines[0])).toEqual(
+      LOCAL_ENGINE_GOLDENS.map(([, , expected]) => expected),
+    );
+    expect(results.every((result) => result.fallbacks?.[0] === false)).toBe(true);
   });
 
   it('uses mocked japanese engine and custom dict path', async () => {
@@ -84,12 +85,9 @@ describe('romanizer', () => {
 });
 
 describe('cantonese romanization', () => {
-  beforeEach(() => {
-    hoisted.mockGetJyutpingText.mockClear();
-  });
+  const romanizer = createRomanizer();
 
   it('uses Pinyin by default (dialect defaults to mandarin)', async () => {
-    const romanizer = createRomanizer();
     const result = await romanizer.romanizeLine('你好世界');
     expect(result).not.toMatch(/^jyutping:/);
     expect(result).not.toMatch(/[\u4E00-\u9FFF]/);
@@ -97,7 +95,6 @@ describe('cantonese romanization', () => {
   });
 
   it('uses Jyutping when dialect is cantonese', async () => {
-    const romanizer = createRomanizer();
     const result = await romanizer.romanizeLine('你好', {
       script: 'chinese',
       dialect: 'cantonese',
@@ -107,14 +104,12 @@ describe('cantonese romanization', () => {
   });
 
   it('uses Pinyin when dialect is mandarin', async () => {
-    const romanizer = createRomanizer();
     const result = await romanizer.romanizeLine('你好', { script: 'chinese', dialect: 'mandarin' });
     expect(result).not.toMatch(/^jyutping:/);
     expect(hoisted.mockGetJyutpingText).not.toHaveBeenCalled();
   });
 
   it('forwards dialect option through romanizeLines', async () => {
-    const romanizer = createRomanizer();
     const result = await romanizer.romanizeLines(['你好', '世界'], {
       script: 'chinese',
       dialect: 'cantonese',
@@ -125,7 +120,6 @@ describe('cantonese romanization', () => {
 
   it('falls back to Pinyin when getJyutpingText returns empty', async () => {
     hoisted.mockGetJyutpingText.mockReturnValueOnce('');
-    const romanizer = createRomanizer();
     const result = await romanizer.romanizeLine('你好', {
       script: 'chinese',
       dialect: 'cantonese',
@@ -138,7 +132,6 @@ describe('cantonese romanization', () => {
     hoisted.mockGetJyutpingText.mockImplementationOnce(() => {
       throw new Error('fail');
     });
-    const romanizer = createRomanizer();
     const result = await romanizer.romanizeLine('你好', {
       script: 'chinese',
       dialect: 'cantonese',
