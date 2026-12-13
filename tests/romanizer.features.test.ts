@@ -20,6 +20,7 @@ vi.mock('@sglkc/kuroshiro', () => ({
   },
 }));
 
+import { createDefaultEngines } from '../src/engines.js';
 import { createRomanizer, selectCyrillicPreset } from '../src/romanizer.js';
 import { UnsupportedRomanizationError } from '../src/types.js';
 
@@ -35,6 +36,14 @@ describe('engine injection seam', () => {
       engines: { korean: (line) => `fake:${line}` },
     });
     await expect(romanizer.romanizeLine('안녕', { script: 'korean' })).resolves.toBe('fake:안녕');
+  });
+
+  it('does not deduplicate caller-injected engines within a batch', async () => {
+    const injected = vi.fn(async (line: string) => `fake:${line}`);
+    const romanizer = createRomanizer({ engines: { korean: injected } });
+    const result = await romanizer.romanizeLines(['안녕', '안녕'], { script: 'korean' });
+    expect(result.lines).toEqual(['fake:안녕', 'fake:안녕']);
+    expect(injected).toHaveBeenCalledTimes(2);
   });
 
   it('passes the dialect context to injected engines', async () => {
@@ -116,6 +125,55 @@ describe('engine injection seam', () => {
   });
 });
 
+describe('built-in batch optimization', () => {
+  it('deduplicates identical lines within one built-in batch', async () => {
+    const romanizer = createRomanizer({ japaneseDictPath: 'mock://dict' });
+    const result = await romanizer.romanizeLines(['ありがとう', 'ありがとう', 'ありがとう'], {
+      script: 'japanese',
+    });
+    expect(result.lines).toEqual(['jp:ありがとう', 'jp:ありがとう', 'jp:ありがとう']);
+    expect(result.fallbacks).toEqual([false, false, false]);
+    expect(hoisted.mockConvert).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses available dialect engines when another dialect loader fails', async () => {
+    vi.doMock('to-jyutping', () => {
+      throw new Error('jyutping unavailable');
+    });
+    vi.resetModules();
+    const { createRomanizer: freshCreate } = await import('../src/romanizer.js');
+
+    const mandarin = await freshCreate().romanizeLines(['你好'], { script: 'chinese' });
+    expect(mandarin.fallbacks).toEqual([false]);
+    expect(mandarin.lines[0]).toBe('nǐ hǎo');
+
+    const cantonese = await freshCreate().romanizeLines(['你好'], {
+      script: 'chinese',
+      dialect: 'cantonese',
+    });
+    expect(cantonese.fallbacks).toEqual([false]);
+    expect(cantonese.lines[0]).toBe('nǐ hǎo');
+    vi.doUnmock('to-jyutping');
+    vi.resetModules();
+  });
+
+  it('returns a plain string from a warmed synchronous built-in engine', async () => {
+    const engines = createDefaultEngines('mock://dict');
+    await engines.korean.warmup();
+    const result = engines.korean.romanize('안녕', { dialect: 'mandarin' });
+    expect(typeof result).toBe('string');
+    expect(result).not.toMatch(/[가-힯]/);
+  });
+
+  it('retries a failed lazy warmup', async () => {
+    hoisted.mockInit.mockRejectedValueOnce(new Error('dict fetch failed'));
+    const engines = createDefaultEngines('mock://dict');
+    await expect(engines.japanese.warmup()).rejects.toThrow('dict fetch failed');
+    await expect(engines.japanese.warmup()).resolves.toBeDefined();
+    expect(hoisted.mockInit).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('universal-fallback observability', () => {
   it('reports per-line fallbacks when an engine fails', async () => {
     const romanizer = createRomanizer({
@@ -165,7 +223,9 @@ describe('universal-fallback observability', () => {
   });
 
   it('retries a failed lazy engine initialization on the next call', async () => {
-    hoisted.mockInit.mockRejectedValueOnce(new Error('dict fetch failed'));
+    hoisted.mockInit
+      .mockRejectedValueOnce(new Error('dict fetch failed'))
+      .mockRejectedValueOnce(new Error('dict fetch failed again'));
     const romanizer = createRomanizer({ japaneseDictPath: 'mock://dict' });
 
     const fallback = await romanizer.romanizeLines(['ありがとう'], { script: 'japanese' });
@@ -175,7 +235,7 @@ describe('universal-fallback observability', () => {
     const recovered = await romanizer.romanizeLines(['ありがとう'], { script: 'japanese' });
     expect(recovered.fallbacks).toEqual([false]);
     expect(recovered.lines[0]).toBe('jp:ありがとう');
-    expect(hoisted.mockInit).toHaveBeenCalledTimes(2);
+    expect(hoisted.mockInit).toHaveBeenCalledTimes(3);
   });
 });
 
