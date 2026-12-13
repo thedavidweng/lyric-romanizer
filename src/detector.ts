@@ -127,6 +127,7 @@ export function isLatinScript(lines: readonly string[]): boolean {
   let hasAsciiLetter = false;
   let hasNonAscii = false;
   for (const line of lines) {
+    if (line === undefined) continue;
     for (let i = 0; i < line.length; i++) {
       const cp = line.charCodeAt(i);
       if (cp < 0x80) {
@@ -151,6 +152,7 @@ export function detectScript(lines: readonly string[]): ScriptType {
   let hasNonAscii = false;
 
   for (const line of lines) {
+    if (line === undefined) continue;
     for (let i = 0; i < line.length; i++) {
       const cp = line.charCodeAt(i);
       if (cp < 0x80) {
@@ -177,11 +179,9 @@ export function detectScript(lines: readonly string[]): ScriptType {
   if (bestIndex >= 0) return SCORED_SCRIPTS[bestIndex][0];
 
   if (hasAsciiLetter) return 'latin';
-  if (hasNonAscii) {
-    for (const line of lines) {
-      if (LETTER_RE.test(line)) return 'latin';
-    }
-  }
+  // Joined test so a letter whose surrogate pair is split across lines is
+  // still recognized; this fallback only runs for non-ASCII input.
+  if (hasNonAscii && LETTER_RE.test(lines.join(''))) return 'latin';
   return 'other';
 }
 

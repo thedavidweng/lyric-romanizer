@@ -198,3 +198,21 @@ describe('detector edge cases', () => {
     expect(detectScript(['你好世界你好世界', 'か'])).toBe('japanese');
   });
 });
+
+describe('detector robustness regressions', () => {
+  it('treats sparse array slots as empty, matching join semantics', () => {
+    const sparse = ['Hello', undefined, 'world'] as unknown as string[];
+    expect(detectScript(sparse)).toBe('latin');
+    expect(isLatinScript(sparse)).toBe(true);
+    expect(detectScript([undefined] as unknown as string[])).toBe('other');
+  });
+
+  it('recognizes an astral letter split across two lines', () => {
+    // U+20000 (a CJK extension B ideograph is in a script range — use an
+    // astral letter outside every detection range instead): U+10400 DESERET
+    const pair = String.fromCodePoint(0x10400);
+    const split = [pair[0], pair[1]];
+    expect(detectScript(split)).toBe('latin');
+    expect(isLatinScript(split)).toBe(true);
+  });
+});
