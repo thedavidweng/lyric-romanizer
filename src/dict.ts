@@ -2,18 +2,10 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 
-/**
- * The kuromoji package that ships the Japanese dictionary. Consumers that
- * already resolve modules themselves can use this instead of hard-coding the
- * name; everyone else should call `resolveKuromojiDictDir`.
- */
+/** Kuromoji package that ships the Japanese dictionary. */
 export const KUROMOJI_PACKAGE = '@sglkc/kuromoji' as const;
 
-/**
- * Files the Japanese engine fetches from `japaneseDictPath`. A desktop
- * consumer that vendors the dictionary (instead of hitting the default CDN)
- * must copy exactly this set.
- */
+/** Files the Japanese engine fetches from `japaneseDictPath`. */
 export const KUROMOJI_DICT_FILES = [
   'base.dat.gz',
   'cc.dat.gz',
@@ -29,45 +21,36 @@ export const KUROMOJI_DICT_FILES = [
   'unk_pos.dat.gz',
 ] as const;
 
+let cachedDictDir: string | undefined;
+
+function resolveFrom(base: string, pkg: string): string {
+  try {
+    return createRequire(base).resolve(pkg);
+  } catch (error) {
+    throw new Error(`Failed to resolve ${pkg} while locating the kuromoji dictionary.`, {
+      cause: error,
+    });
+  }
+}
+
 /**
  * Absolute path of the kuromoji `dict/` directory in this installation.
- *
- * Node / build-time only: uses `node:module` so it must not be imported from
- * the main entry or a browser/worker bundle. Resolve from the analyzer
- * package rather than this package so pnpm's strict layout still finds the
- * transitive `@sglkc/kuromoji` dependency.
+ * Node/build-time only: do not import from the main entry or browser bundles.
+ * Resolution starts from the analyzer so pnpm layouts find its dependency.
  */
 export function resolveKuromojiDictDir(): string {
-  const local = createRequire(import.meta.url);
-  let analyzerEntry: string;
-  try {
-    analyzerEntry = local.resolve('@sglkc/kuroshiro-analyzer-kuromoji');
-  } catch (error) {
-    throw new Error(
-      `Failed to resolve @sglkc/kuroshiro-analyzer-kuromoji while locating the kuromoji dictionary.`,
-      { cause: error },
-    );
+  if (cachedDictDir !== undefined) {
+    return cachedDictDir;
   }
 
-  const fromAnalyzer = createRequire(analyzerEntry);
-  let kuromojiEntry: string;
-  try {
-    kuromojiEntry = fromAnalyzer.resolve(KUROMOJI_PACKAGE);
-  } catch (error) {
-    throw new Error(
-      `Failed to resolve ${KUROMOJI_PACKAGE} while locating the kuromoji dictionary.`,
-      {
-        cause: error,
-      },
-    );
-  }
-
-  // Package main is `src/kuromoji.js`; the gzip dictionary lives at `dict/`
-  // next to `src/`, matching what OpenKara already copies by hand.
+  const analyzerEntry = resolveFrom(import.meta.url, '@sglkc/kuroshiro-analyzer-kuromoji');
+  const kuromojiEntry = resolveFrom(analyzerEntry, KUROMOJI_PACKAGE);
   const dictDir = resolve(dirname(kuromojiEntry), '..', 'dict');
   const missing = KUROMOJI_DICT_FILES.filter((file) => !existsSync(join(dictDir, file)));
   if (missing.length > 0) {
     throw new Error(`Kuromoji dictionary at ${dictDir} is missing: ${missing.join(', ')}.`);
   }
+
+  cachedDictDir = dictDir;
   return dictDir;
 }
