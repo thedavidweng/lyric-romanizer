@@ -123,65 +123,194 @@ export const NON_LATIN_SCRIPT_RE = new RegExp(
   `[${characterClass(mergeRanges(METADATA_ENTRIES.flatMap(([, meta]) => meta.ranges)))}]`,
 );
 
-export function isLatinScript(lines: readonly string[]): boolean {
-  let hasAsciiLetter = false;
-  let hasNonAscii = false;
-  for (const line of lines) {
+const ASCII_LETTER_RE = /[A-Za-z]/;
+const DEFINITIVE_SCRIPT_RE = new RegExp(
+  `[${characterClass(mergeRanges(DEFINITIVE_SCRIPTS_LIST.flatMap(([, meta]) => meta.ranges)))}]`,
+);
+
+const SCAN_ASCII_LETTER = 1;
+const SCAN_NON_LATIN_SCRIPT = 2;
+const SCAN_DEFINITIVE_SCRIPT = 4;
+
+let scanDefinitiveScript: ScriptType | undefined;
+
+function findDefinitiveScript(
+  lines: readonly string[],
+  startIndex: number,
+): ScriptType | undefined {
+  for (let i = startIndex; i < lines.length; i++) {
+    const line = lines[i];
     if (line === undefined) continue;
-    for (let i = 0; i < line.length; i++) {
-      const cp = line.charCodeAt(i);
-      if (cp < 0x80) {
-        if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) hasAsciiLetter = true;
-        continue;
-      }
-      hasNonAscii = true;
-      if (cp >= MIN_SCRIPT_CP && cp <= MAX_SCRIPT_CP && SCRIPT_LUT[cp] !== 0) return false;
-    }
+    const match = DEFINITIVE_SCRIPT_RE.exec(line);
+    if (match === null) continue;
+    const cell = SCRIPT_LUT[match[0].charCodeAt(0)];
+    if (cell & 0x80) return DEFINITIVE_SCRIPTS_LIST[(cell & 0x7f) - 1][0];
   }
-  if (hasAsciiLetter) return true;
-  if (!hasNonAscii) return false;
-  // Accented latin letters count as letters, symbols like ♪ do not.
-  return LETTER_RE.test(lines.join(''));
+  return undefined;
 }
 
-const scoreBuffer = new Uint32Array(SCORED_SCRIPTS.length);
+function isScriptCodeUnit(cp: number): boolean {
+  return cp >= MIN_SCRIPT_CP && cp <= MAX_SCRIPT_CP && SCRIPT_LUT[cp] !== 0;
+}
 
-export function detectScript(lines: readonly string[]): ScriptType {
-  scoreBuffer.fill(0);
-  let hasAsciiLetter = false;
-  let hasNonAscii = false;
+function isDenseNonLatin(line: string, startIndex: number): boolean {
+  const end = Math.min(line.length, startIndex + 16);
+  let sampled = 0;
+  let matches = 0;
+  for (let i = startIndex; i < end; i++) {
+    const cp = line.charCodeAt(i);
+    sampled++;
+    if (cp >= MIN_SCRIPT_CP && cp <= MAX_SCRIPT_CP && SCRIPT_LUT[cp] !== 0) matches++;
+  }
+  return matches * 2 >= sampled;
+}
 
-  for (const line of lines) {
+function scanLines(lines: readonly string[], collectScores: boolean): number {
+  let flags = 0;
+  let dense = false;
+  let definitiveExcluded = false;
+  scanDefinitiveScript = undefined;
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex];
     if (line === undefined) continue;
+
+    if (!dense) {
+      const firstCp = line.charCodeAt(0);
+      if (isScriptCodeUnit(firstCp)) {
+        flags |= SCAN_NON_LATIN_SCRIPT;
+        if (!collectScores) return flags;
+        dense = true;
+        if (!isDenseNonLatin(line, 0)) {
+          const definitiveScript = findDefinitiveScript(lines, lineIndex);
+          if (definitiveScript !== undefined) {
+            scanDefinitiveScript = definitiveScript;
+            return flags | SCAN_DEFINITIVE_SCRIPT;
+          }
+          definitiveExcluded = true;
+        }
+      } else {
+        if (!collectScores) {
+          if (!NON_LATIN_SCRIPT_RE.test(line)) {
+            if ((flags & SCAN_ASCII_LETTER) === 0 && ASCII_LETTER_RE.test(line)) {
+              flags |= SCAN_ASCII_LETTER;
+            }
+            continue;
+          }
+          return flags | SCAN_NON_LATIN_SCRIPT;
+        }
+
+        const nonLatinMatch = NON_LATIN_SCRIPT_RE.exec(line);
+        if (nonLatinMatch === null) {
+          if ((flags & SCAN_ASCII_LETTER) === 0 && ASCII_LETTER_RE.test(line)) {
+            flags |= SCAN_ASCII_LETTER;
+          }
+          continue;
+        }
+
+        flags |= SCAN_NON_LATIN_SCRIPT;
+        dense = true;
+        if (!isDenseNonLatin(line, nonLatinMatch.index)) {
+          const definitiveScript = findDefinitiveScript(lines, lineIndex);
+          if (definitiveScript !== undefined) {
+            scanDefinitiveScript = definitiveScript;
+            return flags | SCAN_DEFINITIVE_SCRIPT;
+          }
+          definitiveExcluded = true;
+        }
+      }
+    }
+
+    if (definitiveExcluded) {
+      for (let i = 0; i < line.length; i++) {
+        const cp = line.charCodeAt(i);
+        if (cp < 0x80) {
+          if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) {
+            flags |= SCAN_ASCII_LETTER;
+          }
+        } else if (cp >= MIN_SCRIPT_CP && cp <= MAX_SCRIPT_CP) {
+          scoreBuffer[SCRIPT_LUT[cp]]++;
+        }
+      }
+      continue;
+    }
+
     for (let i = 0; i < line.length; i++) {
       const cp = line.charCodeAt(i);
       if (cp < 0x80) {
-        if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) hasAsciiLetter = true;
+        if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) {
+          flags |= SCAN_ASCII_LETTER;
+        }
         continue;
       }
-      hasNonAscii = true;
       if (cp < MIN_SCRIPT_CP || cp > MAX_SCRIPT_CP) continue;
       const cell = SCRIPT_LUT[cp];
       if (cell === 0) continue;
-      if (cell & 0x80) return DEFINITIVE_SCRIPTS_LIST[(cell & 0x7f) - 1][0];
-      scoreBuffer[cell - 1]++;
+      if (cell & 0x80) {
+        scanDefinitiveScript = DEFINITIVE_SCRIPTS_LIST[(cell & 0x7f) - 1][0];
+        return flags | SCAN_DEFINITIVE_SCRIPT;
+      }
+      scoreBuffer[cell]++;
     }
+  }
+  return flags;
+}
+
+function hasUnicodeLetterStreaming(lines: readonly string[]): boolean {
+  let pendingHighSurrogate = 0;
+  for (const line of lines) {
+    if (line === undefined || line.length === 0) continue;
+
+    if (pendingHighSurrogate !== 0) {
+      const first = line.charCodeAt(0);
+      if (
+        first >= 0xdc00 &&
+        first <= 0xdfff &&
+        LETTER_RE.test(String.fromCharCode(pendingHighSurrogate, first))
+      ) {
+        return true;
+      }
+      pendingHighSurrogate = 0;
+    }
+
+    if (LETTER_RE.test(line)) return true;
+
+    const last = line.charCodeAt(line.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) pendingHighSurrogate = last;
+  }
+  return false;
+}
+
+export function isLatinScript(lines: readonly string[]): boolean {
+  const scan = scanLines(lines, false);
+  if ((scan & SCAN_NON_LATIN_SCRIPT) !== 0) return false;
+  if ((scan & SCAN_ASCII_LETTER) !== 0) return true;
+  // Accented latin letters count as letters, symbols like ♪ do not. With no
+  // ASCII letter present, any Unicode letter is necessarily non-ASCII.
+  return hasUnicodeLetterStreaming(lines);
+}
+
+const scoreBuffer = new Uint32Array(SCORED_SCRIPTS.length + 1);
+
+export function detectScript(lines: readonly string[]): ScriptType {
+  scoreBuffer.fill(0);
+  const scan = scanLines(lines, true);
+  if ((scan & SCAN_DEFINITIVE_SCRIPT) !== 0 && scanDefinitiveScript !== undefined) {
+    return scanDefinitiveScript;
   }
 
   let bestIndex = -1;
   let bestScore = 0;
   for (let i = 0; i < SCORED_SCRIPTS.length; i++) {
-    if (scoreBuffer[i] > bestScore) {
-      bestScore = scoreBuffer[i];
+    if (scoreBuffer[i + 1] > bestScore) {
+      bestScore = scoreBuffer[i + 1];
       bestIndex = i;
     }
   }
   if (bestIndex >= 0) return SCORED_SCRIPTS[bestIndex][0];
 
-  if (hasAsciiLetter) return 'latin';
-  // Joined test so a letter whose surrogate pair is split across lines is
-  // still recognized; this fallback only runs for non-ASCII input.
-  if (hasNonAscii && LETTER_RE.test(lines.join(''))) return 'latin';
+  if ((scan & SCAN_ASCII_LETTER) !== 0) return 'latin';
+  if (hasUnicodeLetterStreaming(lines)) return 'latin';
   return 'other';
 }
 
