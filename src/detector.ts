@@ -149,10 +149,6 @@ function findDefinitiveScript(
   return undefined;
 }
 
-function isScriptCodeUnit(cp: number): boolean {
-  return cp >= MIN_SCRIPT_CP && cp <= MAX_SCRIPT_CP && SCRIPT_LUT[cp] !== 0;
-}
-
 function isDenseNonLatin(line: string, startIndex: number): boolean {
   const end = Math.min(line.length, startIndex + 16);
   let sampled = 0;
@@ -177,7 +173,7 @@ function scanLines(lines: readonly string[], collectScores: boolean): number {
 
     if (!dense) {
       const firstCp = line.charCodeAt(0);
-      if (isScriptCodeUnit(firstCp)) {
+      if (firstCp >= MIN_SCRIPT_CP && firstCp <= MAX_SCRIPT_CP && SCRIPT_LUT[firstCp] !== 0) {
         flags |= SCAN_NON_LATIN_SCRIPT;
         if (!collectScores) return flags;
         dense = true;

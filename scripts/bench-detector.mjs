@@ -15,7 +15,7 @@ if (!existsSync(distDetector)) {
 
 const { detectScript, isLatinScript } = await import(pathToFileURL(distDetector).href);
 
-const ROUNDS = 5;
+const ROUNDS = 9;
 const LONG_LENGTH = 12_000;
 const round = (value) => Number(value.toFixed(6));
 
@@ -171,6 +171,10 @@ const baselinePath = baselineFlag?.startsWith('--baseline=')
 const comparePath = compareFlag?.startsWith('--compare=')
   ? resolve(compareFlag.slice('--compare='.length))
   : defaultBaselinePath;
+if (compareFlag && !existsSync(comparePath)) {
+  console.error(`bench-detector FAILED: baseline not found at ${comparePath}`);
+  process.exit(1);
+}
 
 const started = performance.now();
 for (const testCase of CASES) {
