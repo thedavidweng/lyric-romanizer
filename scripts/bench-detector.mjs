@@ -1,5 +1,5 @@
 // Benchmarks detector hot paths against dist. Capture a baseline with
-// `--baseline`, then rerun after changes to compare medians and enforce budgets.
+// `--baseline[=path]`, then compare it later with `--compare[=path]`.
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
@@ -160,12 +160,17 @@ function validate(results, baseline) {
   return { comparisons, failures };
 }
 
+const defaultBaselinePath = resolve(repoRoot, '.bench-detector-baseline.json');
 const baselineFlag = process.argv.find(
   (arg) => arg === '--baseline' || arg.startsWith('--baseline='),
 );
+const compareFlag = process.argv.find((arg) => arg === '--compare' || arg.startsWith('--compare='));
 const baselinePath = baselineFlag?.startsWith('--baseline=')
   ? resolve(baselineFlag.slice('--baseline='.length))
-  : resolve(repoRoot, '.bench-detector-baseline.json');
+  : defaultBaselinePath;
+const comparePath = compareFlag?.startsWith('--compare=')
+  ? resolve(compareFlag.slice('--compare='.length))
+  : defaultBaselinePath;
 
 const started = performance.now();
 for (const testCase of CASES) {
@@ -196,8 +201,8 @@ const results = {
 };
 
 let baseline;
-if (!baselineFlag && existsSync(baselinePath)) {
-  baseline = JSON.parse(await readFile(baselinePath, 'utf8'));
+if ((compareFlag || !baselineFlag) && existsSync(comparePath)) {
+  baseline = JSON.parse(await readFile(comparePath, 'utf8'));
 }
 const validation = validate(results, baseline);
 const report = { ...results, comparisons: validation.comparisons };
