@@ -1,6 +1,7 @@
-// Benchmarks the published build with fixed inputs and iteration counts.
+// Canonical whole-library benchmark for the published build.
 // Run after `bun run build`: node scripts/bench.mjs
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 const distIndex = new URL('../dist/index.js', import.meta.url);
@@ -11,12 +12,16 @@ if (!existsSync(distIndex) || !existsSync(distDict)) {
 }
 
 const { createRomanizer, detectScript, isLatinScript } = await import('../dist/index.js');
-const { resolveKuromojiDictDir } = await import('../dist/dict.js');
+const dictModule = await import('../dist/dict.js');
+const { KUROMOJI_DICT_FILES, resolveKuromojiDictDir } = dictModule;
 
-const ROUNDS = 5;
-const DETECTION_ITERATIONS = 20_000;
-const ROMANIZE_ITERATIONS = 100;
-const DICT_ITERATIONS = 500;
+const ROUNDS = 9;
+const DETECTION_ITERATIONS = 100_000;
+const CHORUS_ITERATIONS = 100;
+const ENGINE_ITERATIONS = 500;
+const FALLBACK_ITERATIONS = 100;
+const DICT_CACHED_ITERATIONS = 5_000_000;
+const DICT_VERIFY_ITERATIONS = 1_000;
 const CHORUS_REPETITIONS = 4;
 
 const VERSE_LINES = [
@@ -55,12 +60,36 @@ const CHORUS_LINES = [
   '把梦想握在手心',
 ];
 
+const LATIN_LINES = Object.freeze(
+  Array.from({ length: 48 }, (_, index) => `English lyric line ${index} stays latin`),
+);
+
 const LYRIC_LINES = Object.freeze([
   ...VERSE_LINES,
   ...Array.from({ length: CHORUS_REPETITIONS }, () => CHORUS_LINES).flat(),
 ]);
 
-const round = (value) => Number(value.toFixed(6));
+const ENGINE_CASES = [
+  {
+    name: 'chineseCantonese',
+    script: 'chinese',
+    lines: ['佢哋今日好开心', '佢哋今日好开心'],
+    options: { dialect: 'cantonese' },
+  },
+  { name: 'korean', script: 'korean', lines: ['안녕하세요', '안녕하세요'] },
+  { name: 'cyrillicRussian', script: 'cyrillic', lines: ['Привет мир', 'Привет мир'] },
+  { name: 'cyrillicUkrainian', script: 'cyrillic', lines: ['Привіт світ', 'Привіт світ'] },
+  { name: 'devanagari', script: 'devanagari', lines: ['नमस्ते', 'नमस्ते'] },
+  { name: 'gujarati', script: 'gujarati', lines: ['નમસ્તે', 'નમસ્તે'] },
+  { name: 'gurmukhi', script: 'gurmukhi', lines: ['ਨਮਸਤੇ', 'ਨਮਸਤੇ'] },
+  { name: 'telugu', script: 'telugu', lines: ['నమస్తే', 'నమస్తే'] },
+  { name: 'kannada', script: 'kannada', lines: ['ನಮಸ್ತೇ', 'ನಮಸ್ತೇ'] },
+  { name: 'odia', script: 'odia', lines: ['ନମସ୍ତେ', 'ନମସ୍ତେ'] },
+  { name: 'tamil', script: 'tamil', lines: ['வணக்கம்', 'வணக்கம்'] },
+  { name: 'thai', script: 'thai', lines: ['สวัสดี', 'สวัสดี'] },
+];
+
+const round = (value) => Number(value.toFixed(9));
 
 function summarize(samples) {
   const sorted = [...samples].sort((a, b) => a - b);
@@ -100,53 +129,105 @@ async function measureAsync(iterations, operation) {
   return summarize(samples);
 }
 
+function legacyVerifyKuromojiDictDir(dictDir) {
+  const missing = KUROMOJI_DICT_FILES.filter((file) => !existsSync(join(dictDir, file)));
+  if (missing.length > 0) {
+    throw new Error(`Kuromoji dictionary at ${dictDir} is missing: ${missing.join(', ')}.`);
+  }
+  return dictDir;
+}
+
 const started = performance.now();
 
 for (let iteration = 0; iteration < 1_000; iteration += 1) {
   detectScript(LYRIC_LINES);
   isLatinScript(LYRIC_LINES);
 }
-const detectScriptResult = measureSync(DETECTION_ITERATIONS, () => detectScript(LYRIC_LINES));
-const isLatinScriptResult = measureSync(DETECTION_ITERATIONS, () => isLatinScript(LYRIC_LINES));
 
 const romanizer = createRomanizer();
-await romanizer.warmup('chinese');
+await romanizer.warmup([
+  'chinese',
+  'korean',
+  'cyrillic',
+  'devanagari',
+  'gujarati',
+  'gurmukhi',
+  'telugu',
+  'kannada',
+  'odia',
+  'tamil',
+  'thai',
+]);
+
 const warmCheck = await romanizer.romanizeLines(LYRIC_LINES, { script: 'chinese' });
 if (warmCheck.lines.length !== LYRIC_LINES.length) {
   throw new Error('warm romanizeLines returned the wrong line count');
 }
-const romanizeLinesResult = await measureAsync(ROMANIZE_ITERATIONS, () =>
-  romanizer.romanizeLines(LYRIC_LINES, { script: 'chinese' }),
+
+const results = {
+  detectScript: measureSync(DETECTION_ITERATIONS, () => detectScript(LYRIC_LINES)),
+  isLatinScript: measureSync(DETECTION_ITERATIONS, () => isLatinScript(LATIN_LINES)),
+  romanizeLinesChineseChorus: await measureAsync(CHORUS_ITERATIONS, () =>
+    romanizer.romanizeLines(LYRIC_LINES, { script: 'chinese' }),
+  ),
+};
+
+for (const testCase of ENGINE_CASES) {
+  results[`romanizeLines.${testCase.name}`] = await measureAsync(ENGINE_ITERATIONS, () =>
+    romanizer.romanizeLines(testCase.lines, {
+      script: testCase.script,
+      ...testCase.options,
+    }),
+  );
+}
+
+const fallbackRomanizer = createRomanizer({
+  engines: {
+    thai: () => {
+      throw new Error('forced benchmark failure');
+    },
+  },
+});
+results.romanizeLinesForcedFallback = await measureAsync(FALLBACK_ITERATIONS, () =>
+  fallbackRomanizer.romanizeLines(['สวัสดี', 'ชาวโลก'], { script: 'thai' }),
 );
 
 for (let iteration = 0; iteration < 20; iteration += 1) {
   resolveKuromojiDictDir();
 }
-const dictResult = measureSync(DICT_ITERATIONS, () => resolveKuromojiDictDir());
+results.resolveKuromojiDictDirCached = measureSync(DICT_CACHED_ITERATIONS, () =>
+  resolveKuromojiDictDir(),
+);
+
+const dictDir = resolveKuromojiDictDir();
+const verifyUncached =
+  typeof dictModule.verifyKuromojiDictDir === 'function'
+    ? () => dictModule.verifyKuromojiDictDir()
+    : () => legacyVerifyKuromojiDictDir(dictDir);
+verifyUncached();
+results.verifyKuromojiDictDirUncached = measureSync(DICT_VERIFY_ITERATIONS, verifyUncached);
 
 const result = {
   config: {
     node: process.version,
     rounds: ROUNDS,
     detectionIterations: DETECTION_ITERATIONS,
-    romanizeIterations: ROMANIZE_ITERATIONS,
-    dictIterations: DICT_ITERATIONS,
+    chorusIterations: CHORUS_ITERATIONS,
+    engineIterations: ENGINE_ITERATIONS,
+    fallbackIterations: FALLBACK_ITERATIONS,
+    dictCachedIterations: DICT_CACHED_ITERATIONS,
+    dictVerifyIterations: DICT_VERIFY_ITERATIONS,
     lyricLines: LYRIC_LINES.length,
     chorusRepetitions: CHORUS_REPETITIONS,
     chorusLines: CHORUS_LINES.length * CHORUS_REPETITIONS,
     chorusLineRatio: (CHORUS_LINES.length * CHORUS_REPETITIONS) / LYRIC_LINES.length,
-    romanizeScript: 'chinese',
     romanizeEngineState: 'warm',
-  },
-  results: {
-    detectScript: detectScriptResult,
-    isLatinScript: isLatinScriptResult,
-    romanizeLines: {
-      ...romanizeLinesResult,
-      linesPerOp: LYRIC_LINES.length,
+    targets: {
+      verifyKuromojiDictDirUncached: { minSpeedup: 1.3 },
+      resolveKuromojiDictDirCached: { minSpeedup: 0.95 },
     },
-    resolveKuromojiDictDir: dictResult,
   },
+  results,
   totalMs: round(performance.now() - started),
 };
 

@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "japanese",
+      "script": "japanese",
+      "lines": ["ありがとう"],
+      "expected": { "script": "japanese", "lines": ["arigatou"], "fallbacks": [false] },
+      "skipInSmoke": "japanese dictionary requires network access"
+    },
+    {
+      "name": "chinese-mandarin",
+      "script": "chinese",
+      "dialect": "mandarin",
+      "lines": ["你好世界"],
+      "expected": { "script": "chinese", "lines": ["nǐ hǎo shì jiè"], "fallbacks": [false] }
+    },
+    {
+      "name": "chinese-cantonese",
+      "script": "chinese",
+      "dialect": "cantonese",
+      "lines": ["佢哋今日好开心"],
+      "expected": { "script": "chinese", "lines": ["keoi5 dei6 gam1 jat6 hou2 hoi1 sam1"], "fallbacks": [false] }
+    },
+    {
+      "name": "korean",
+      "script": "korean",
+      "lines": ["안녕하세요"],
+      "expected": { "script": "korean", "lines": ["annyeonghaseyo"], "fallbacks": [false] }
+    },
+    {
+      "name": "cyrillic-russian",
+      "script": "cyrillic",
+      "lines": ["Привет мир"],
+      "expected": { "script": "cyrillic", "lines": ["Privet mir"], "fallbacks": [false] }
+    },
+    {
+      "name": "cyrillic-ukrainian",
+      "script": "cyrillic",
+      "lines": ["Привіт світ"],
+      "expected": { "script": "cyrillic", "lines": ["Pryvit svit"], "fallbacks": [false] }
+    },
+    {
+      "name": "devanagari",
+      "script": "devanagari",
+      "lines": ["नमस्ते"],
+      "expected": { "script": "devanagari", "lines": ["namaste"], "fallbacks": [false] }
+    },
+    {
+      "name": "gujarati",
+      "script": "gujarati",
+      "lines": ["નમસ્તે"],
+      "expected": { "script": "gujarati", "lines": ["namaste"], "fallbacks": [false] }
+    },
+    {
+      "name": "gurmukhi",
+      "script": "gurmukhi",
+      "lines": ["ਨਮਸਤੇ"],
+      "expected": { "script": "gurmukhi", "lines": ["namasate"], "fallbacks": [false] }
+    },
+    {
+      "name": "telugu",
+      "script": "telugu",
+      "lines": ["నమస్తే"],
+      "expected": { "script": "telugu", "lines": ["namaste"], "fallbacks": [false] }
+    },
+    {
+      "name": "kannada",
+      "script": "kannada",
+      "lines": ["ನಮಸ್ತೇ"],
+      "expected": { "script": "kannada", "lines": ["namaste"], "fallbacks": [false] }
+    },
+    {
+      "name": "odia",
+      "script": "odia",
+      "lines": ["ନମସ୍ତେ"],
+      "expected": { "script": "odia", "lines": ["namaste"], "fallbacks": [false] }
+    },
+    {
+      "name": "tamil",
+      "script": "tamil",
+      "lines": ["வணக்கம்"],
+      "expected": { "script": "tamil", "lines": ["vanakkam"], "fallbacks": [false] }
+    },
+    {
+      "name": "thai",
+      "script": "thai",
+      "lines": ["สวัสดี"],
+      "expected": { "script": "thai", "lines": ["swasdi"], "fallbacks": [false] }
+    },
+    {
+      "name": "latin-noop",
+      "lines": ["Hello world"],
+      "expected": { "script": "latin", "lines": ["Hello world"], "fallbacks": [false] }
+    },
+    {
+      "name": "pinned-script-mixed-latin-chinese",
+      "script": "chinese",
+      "lines": ["Hello 你好"],
+      "expected": { "script": "chinese", "lines": ["H e l l o   nǐ hǎo"], "fallbacks": [false] }
+    },
+    {
+      "name": "repeated-chorus",
+      "script": "chinese",
+      "lines": ["月色照亮安静的海面", "我们一起唱到黎明", "我们一起唱到黎明"],
+      "expected": {
+        "script": "chinese",
+        "lines": [
+          "yuè sè zhào liàng ān jìng de hǎi miàn",
+          "wǒ men yì qǐ chàng dào lí míng",
+          "wǒ men yì qǐ chàng dào lí míng"
+        ],
+        "fallbacks": [false, false, false]
+      }
+    },
+    {
+      "name": "forced-fallback-shape",
+      "script": "thai",
+      "forceEngineFailure": true,
+      "lines": ["สวัสดี", "ชาวโลก"],
+      "expected": { "script": "thai", "lines": ["swasdii", "chaawolk"], "fallbacks": [true, true] }
+    },
+    {
+      "name": "unsupported-arabic-autodetected",
+      "lines": ["مرحبا"],
+      "expectedError": { "name": "UnsupportedRomanizationError", "script": "arabic" }
+    },
+    {
+      "name": "unsupported-other-autodetected",
+      "lines": ["🎵🎵"],
+      "expectedError": { "name": "UnsupportedRomanizationError", "script": "other" }
+    },
+    {
+      "name": "pinned-unsupported-latin",
+      "script": "arabic",
+      "lines": ["Hello world"],
+      "expectedError": { "name": "UnsupportedRomanizationError", "script": "arabic" }
+    }
+  ]
+}

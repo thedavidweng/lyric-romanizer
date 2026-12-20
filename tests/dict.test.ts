@@ -1,11 +1,15 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { KUROMOJI_DICT_FILES, KUROMOJI_PACKAGE, resolveKuromojiDictDir } from '../src/dict.js';
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  return { ...actual, existsSync: vi.fn(actual.existsSync) };
+  return {
+    ...actual,
+    readdirSync: vi.fn(actual.readdirSync),
+    statSync: vi.fn(actual.statSync),
+  };
 });
 
 describe('kuromoji dict packaging contract', () => {
@@ -38,20 +42,63 @@ describe('kuromoji dict packaging contract', () => {
     }
   });
 
-  it('memoizes the verified dictionary directory', async () => {
+  it('memoizes the verified dictionary directory after one readdir', async () => {
     vi.resetModules();
-    const existsMock = vi.mocked(existsSync);
-    existsMock.mockClear();
+    const readdirMock = vi.mocked(readdirSync);
+    readdirMock.mockClear();
     const dict = await import('../src/dict.js');
 
     try {
       const first = dict.resolveKuromojiDictDir();
-      const verificationCalls = existsMock.mock.calls.length;
+      expect(readdirMock).toHaveBeenCalledTimes(1);
       expect(dict.resolveKuromojiDictDir()).toBe(first);
       expect(dict.resolveKuromojiDictDir()).toBe(first);
-      expect(existsMock).toHaveBeenCalledTimes(verificationCalls);
+      expect(readdirMock).toHaveBeenCalledTimes(1);
     } finally {
-      existsMock.mockClear();
+      readdirMock.mockClear();
+      vi.resetModules();
+    }
+  });
+
+  it('revalidates through verifyKuromojiDictDir without dropping memoized resolution', async () => {
+    vi.resetModules();
+    const readdirMock = vi.mocked(readdirSync);
+    readdirMock.mockClear();
+    const dict = await import('../src/dict.js');
+
+    try {
+      const first = dict.verifyKuromojiDictDir();
+      const second = dict.verifyKuromojiDictDir();
+      expect(second).toBe(first);
+      expect(readdirMock).toHaveBeenCalledTimes(2);
+      expect(dict.resolveKuromojiDictDir()).toBe(first);
+      expect(readdirMock).toHaveBeenCalledTimes(3);
+    } finally {
+      readdirMock.mockClear();
+      vi.resetModules();
+    }
+  });
+  it('treats a broken dictionary symlink as missing', async () => {
+    vi.resetModules();
+    const readdirMock = vi.mocked(readdirSync);
+    const statMock = vi.mocked(statSync);
+    readdirMock.mockClear();
+    statMock.mockClear();
+    const entries = KUROMOJI_DICT_FILES.map((file) => ({
+      name: file,
+      isSymbolicLink: () => file === 'base.dat.gz',
+    }));
+
+    try {
+      readdirMock.mockReturnValueOnce(entries as never);
+      statMock.mockImplementationOnce(() => {
+        throw new Error('broken symlink');
+      });
+      const dict = await import('../src/dict.js');
+      expect(() => dict.verifyKuromojiDictDir()).toThrow('missing: base.dat.gz');
+    } finally {
+      readdirMock.mockClear();
+      statMock.mockClear();
       vi.resetModules();
     }
   });

@@ -1,10 +1,8 @@
 // Verifies the PUBLISHED build under plain Node ESM — no bundler, no vitest.
-// Catches engine-interop regressions (named vs default exports across the
-// CJS/ESM boundary) and packaging-seam violations that unit tests cannot see,
-// because tests import TypeScript source through vitest's resolver.
-//
 // Run after `bun run build`: node scripts/smoke.mjs
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const failures = [];
 const check = (name, condition, detail) => {
@@ -12,31 +10,49 @@ const check = (name, condition, detail) => {
   failures.push(`${name}: ${detail}`);
 };
 
-// Every engine, exercised through the public interface. Japanese is excluded:
-// its engine fetches a dictionary from a CDN, so it cannot run offline.
-/** @type {Array<[string, string[], string | undefined, string[]]>} */
-const EXPECTED = [
-  ['chinese', ['你好'], undefined, ['nǐ hǎo']],
-  ['chinese', ['佢冇'], 'cantonese', ['keoi5 mou5']],
-  ['korean', ['안녕'], undefined, ['annyeong']],
-  ['cyrillic', ['Привет'], undefined, ['Privet']],
-  ['cyrillic', ['Ґанок'], undefined, ['Ganok']],
-  ['devanagari', ['नमस्ते'], undefined, ['namaste']],
-  ['gujarati', ['નમસ્તે'], undefined, ['namaste']],
-  ['gurmukhi', ['ਨਮਸਤੇ'], undefined, ['namasate']],
-  ['telugu', ['నమస్తే'], undefined, ['namaste']],
-  ['kannada', ['ನಮಸ್ತೇ'], undefined, ['namaste']],
-  ['odia', ['ନମସ୍ତେ'], undefined, ['namaste']],
-  ['tamil', ['வணக்கம்'], undefined, ['vanakkam']],
-  ['thai', ['สวัสดี'], undefined, ['swasdi']],
-  ['latin', ['Hello world'], undefined, ['Hello world']],
+const corpus = JSON.parse(
+  readFileSync(new URL('../tests/fixtures/romanization-golden.json', import.meta.url), 'utf8'),
+);
+const requiredCases = [
+  'japanese',
+  'chinese-mandarin',
+  'chinese-cantonese',
+  'korean',
+  'cyrillic-russian',
+  'cyrillic-ukrainian',
+  'devanagari',
+  'gujarati',
+  'gurmukhi',
+  'telugu',
+  'kannada',
+  'odia',
+  'tamil',
+  'thai',
+  'latin-noop',
+  'pinned-script-mixed-latin-chinese',
+  'repeated-chorus',
+  'forced-fallback-shape',
+  'unsupported-arabic-autodetected',
+  'unsupported-other-autodetected',
+  'pinned-unsupported-latin',
 ];
+for (const name of requiredCases) {
+  check(
+    `golden:presence:${name}`,
+    corpus.cases.some((testCase) => testCase.name === name),
+    'missing case',
+  );
+}
+const chorus = corpus.cases.find((testCase) => testCase.name === 'repeated-chorus');
+check(
+  'golden:repeated-chorus',
+  chorus && chorus.lines.length > new Set(chorus.lines).size,
+  'repeated chorus lines are not duplicated',
+);
 
 const { createRomanizer, detectScript, isLatinScript, requiresExternalRomanization } =
   await import('../dist/index.js');
 
-// warmup is on the instance; a no-op script must not throw, and a real
-// local engine must be loadable through it before romanizeLines runs.
 const warmed = createRomanizer();
 await warmed.warmup('latin');
 await warmed.warmup(['korean']);
@@ -48,64 +64,56 @@ check(
 );
 
 const romanizer = createRomanizer();
-
+let executedGoldenCases = 0;
 await Promise.all(
-  EXPECTED.map(async ([script, lines, dialect, expected]) => {
-    const result = await romanizer.romanizeLines(lines, { script, dialect });
-    check(
-      `engine:${script}${dialect ? `/${dialect}` : ''}`,
-      JSON.stringify(result.lines) === JSON.stringify(expected),
-      `expected ${JSON.stringify(expected)}, got ${JSON.stringify(result.lines)}`,
-    );
-    check(
-      `fallbacks:${script}`,
-      result.fallbacks?.every((f) => f === false) === true,
-      `engine degraded to the universal fallback: ${JSON.stringify(result.fallbacks)}`,
-    );
-  }),
+  corpus.cases
+    .filter((testCase) => !testCase.skipInSmoke)
+    .map(async (testCase) => {
+      const subject = testCase.forceEngineFailure
+        ? createRomanizer({
+            engines: {
+              thai: () => {
+                throw new Error('forced golden-corpus failure');
+              },
+            },
+          })
+        : romanizer;
+      const options = { script: testCase.script, dialect: testCase.dialect };
+
+      if (testCase.expectedError) {
+        let caught;
+        try {
+          await subject.romanizeLines(testCase.lines, options);
+        } catch (error) {
+          caught = error;
+        }
+        check(
+          `golden:error:${testCase.name}`,
+          caught?.name === testCase.expectedError.name &&
+            caught?.script === testCase.expectedError.script,
+          `expected ${JSON.stringify(testCase.expectedError)}, got ${String(caught)}`,
+        );
+      } else {
+        const result = await subject.romanizeLines(testCase.lines, options);
+        check(
+          `golden:${testCase.name}`,
+          JSON.stringify(result) === JSON.stringify(testCase.expected),
+          `expected ${JSON.stringify(testCase.expected)}, got ${JSON.stringify(result)}`,
+        );
+      }
+      executedGoldenCases += 1;
+    }),
 );
 
-// The universal transliteration engine backs the fallback path.
-const fallbackRomanizer = createRomanizer({
-  engines: {
-    thai: () => {
-      throw new Error('forced engine failure');
-    },
-  },
-});
-const degraded = await fallbackRomanizer.romanizeLines(['สวัสดี'], { script: 'thai' });
-check(
-  'fallback:reported',
-  degraded.fallbacks?.[0] === true,
-  `fallbacks: ${JSON.stringify(degraded.fallbacks)}`,
-);
-check(
-  'fallback:transliterated',
-  !/[฀-๿]/.test(degraded.lines[0]) && degraded.lines[0].length > 0,
-  `got ${JSON.stringify(degraded.lines)}`,
-);
-
-// Main-entry re-exports must work at value level, not just as types.
-check('index:detectScript', detectScript(['สวัสดี']) === 'thai', `got ${detectScript(['สวัสดี'])}`);
-check('index:isLatinScript', isLatinScript(['Hello']) === true, 'expected true');
-check('index:requiresExternal', requiresExternalRomanization('arabic') === true, 'expected true');
-
-// External scripts still throw without an injected adapter.
-let threw = false;
-try {
-  await romanizer.romanizeLines(['مرحبا']);
-} catch (error) {
-  threw = error?.name === 'UnsupportedRomanizationError' && error?.script === 'arabic';
-}
-check('external:throws', threw, 'expected UnsupportedRomanizationError { script: "arabic" }');
-
-// Injected adapters absorb external scripts.
 const withAdapter = createRomanizer({ engines: { arabic: (line) => `api:${line}` } });
 const adapted = await withAdapter.romanizeLines(['مرحبا']);
 check('external:adapter', adapted.lines[0] === 'api:مرحبا', `got ${JSON.stringify(adapted.lines)}`);
 
+check('index:detectScript', detectScript(['สวัสดี']) === 'thai', `got ${detectScript(['สวัสดี'])}`);
+check('index:isLatinScript', isLatinScript(['Hello']) === true, 'expected true');
+check('index:requiresExternal', requiresExternalRomanization('arabic') === true, 'expected true');
+
 await Promise.all([
-  // The ./detector subpath must load standalone and stay engine-free.
   (async () => {
     const detector = await import('../dist/detector.js');
     check(
@@ -129,8 +137,6 @@ await Promise.all([
     );
   })(),
 
-  // The ./dict subpath is Node/build-time only: it locates kuromoji's dictionary
-  // so a desktop consumer can vendor it. It must not pull any engine.
   (async () => {
     const dict = await import('../dist/dict.js');
     check(
@@ -149,6 +155,12 @@ await Promise.all([
       typeof dictDir === 'string' && dictDir.includes('kuromoji'),
       `got ${JSON.stringify(dictDir)}`,
     );
+    check(
+      'dict:verify-export',
+      typeof dict.verifyKuromojiDictDir === 'function',
+      'missing verifyKuromojiDictDir',
+    );
+    check('dict:verify', dict.verifyKuromojiDictDir?.() === dictDir, 'verification mismatch');
 
     const dictSource = readFileSync(new URL('../dist/dict.js', import.meta.url), 'utf8');
     const dictFrom = [...dictSource.matchAll(/from ['"]([^'"]+)['"]/g)].map((match) => match[1]);
@@ -160,10 +172,23 @@ await Promise.all([
   })(),
 ]);
 
+const negativeControl = spawnSync(
+  process.execPath,
+  [fileURLToPath(new URL('./bench-report.mjs', import.meta.url)), '--self-test'],
+  { encoding: 'utf8' },
+);
+check(
+  'bench-report:negative-control',
+  negativeControl.status === 0,
+  `${negativeControl.stdout}${negativeControl.stderr}`,
+);
+
 if (failures.length > 0) {
   console.error(`smoke FAILED (${failures.length}):`);
   for (const failure of failures) console.error(`  - ${failure}`);
   process.exit(1);
 }
 
-console.log(`smoke ok — ${EXPECTED.length} engines, fallback path, warmup, three entry points`);
+console.log(
+  `smoke ok — ${executedGoldenCases} golden cases, warmup, fallback/error contracts, three entry points`,
+);
