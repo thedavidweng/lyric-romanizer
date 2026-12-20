@@ -38,12 +38,13 @@ describe('engine injection seam', () => {
     await expect(romanizer.romanizeLine('안녕', { script: 'korean' })).resolves.toBe('fake:안녕');
   });
 
-  it('does not deduplicate caller-injected engines within a batch', async () => {
+  it('does not deduplicate or memoize caller-injected engines', async () => {
     const injected = vi.fn(async (line: string) => `fake:${line}`);
     const romanizer = createRomanizer({ engines: { korean: injected } });
     const result = await romanizer.romanizeLines(['안녕', '안녕'], { script: 'korean' });
+    await romanizer.romanizeLines(['안녕'], { script: 'korean' });
     expect(result.lines).toEqual(['fake:안녕', 'fake:안녕']);
-    expect(injected).toHaveBeenCalledTimes(2);
+    expect(injected).toHaveBeenCalledTimes(3);
   });
 
   it('passes the dialect context to injected engines', async () => {
@@ -134,6 +135,31 @@ describe('built-in batch optimization', () => {
     expect(result.lines).toEqual(['jp:ありがとう', 'jp:ありがとう', 'jp:ありがとう']);
     expect(result.fallbacks).toEqual([false, false, false]);
     expect(hoisted.mockConvert).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses successful built-in results across batches on the same instance', async () => {
+    const romanizer = createRomanizer({ japaneseDictPath: 'mock://dict' });
+    await romanizer.romanizeLines(['ありがとう'], { script: 'japanese' });
+    const result = await romanizer.romanizeLines(['ありがとう', 'ありがとう'], {
+      script: 'japanese',
+    });
+
+    expect(result.lines).toEqual(['jp:ありがとう', 'jp:ありがとう']);
+    expect(result.fallbacks).toEqual([false, false]);
+    expect(hoisted.mockConvert).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not memoize a built-in line whose engine call fails', async () => {
+    hoisted.mockConvert.mockRejectedValueOnce(new Error('convert failed'));
+    const romanizer = createRomanizer({ japaneseDictPath: 'mock://dict' });
+
+    const fallback = await romanizer.romanizeLines(['ありがとう'], { script: 'japanese' });
+    const recovered = await romanizer.romanizeLines(['ありがとう'], { script: 'japanese' });
+
+    expect(fallback.fallbacks).toEqual([true]);
+    expect(recovered.lines).toEqual(['jp:ありがとう']);
+    expect(recovered.fallbacks).toEqual([false]);
+    expect(hoisted.mockConvert).toHaveBeenCalledTimes(2);
   });
 
   it('uses available dialect engines when another dialect loader fails', async () => {
