@@ -215,4 +215,15 @@ describe('detector robustness regressions', () => {
     expect(detectScript(split)).toBe('latin');
     expect(isLatinScript(split)).toBe(true);
   });
+
+  it('preserves split astral letters across empty and sparse lines', () => {
+    const pair = String.fromCodePoint(0x10400);
+    const split = [pair[0], '', undefined, pair[1]] as unknown as string[];
+    expect(detectScript(split)).toBe('latin');
+    expect(isLatinScript(split)).toBe(true);
+  });
+
+  it('keeps kana definitive when sparse non-latin text starts with Han', () => {
+    expect(detectScript(['Hello 世 abc', 'か'])).toBe('japanese');
+  });
 });
