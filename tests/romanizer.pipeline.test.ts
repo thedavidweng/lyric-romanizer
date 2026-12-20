@@ -35,7 +35,7 @@ describe('romanizeLines pipeline memo', () => {
     expect(cantonese.lines).toEqual(['nei5 hou2']);
     expect(mandarinAgain.lines).toEqual(['nǐ hǎo', 'nǐ hǎo']);
     expect(memoLeaf(romanizer).entries.has('你好')).toBe(true);
-    expect(memoLeaf(romanizer, 'cantonese').entries.has('你好')).toBe(true);
+    expect(internals(romanizer).memo.get('chinese')?.has('cantonese')).toBe(false);
   });
 
   it('bounds each leaf to 512 entries and evicts the least recently used line', async () => {

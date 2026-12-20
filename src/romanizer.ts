@@ -97,7 +97,10 @@ class DefaultRomanizer implements Romanizer {
     const dialect = options?.dialect ?? 'mandarin';
     const entry = this.defaultEngines[script as EngineScript];
     const isBuiltIn = entry !== undefined && engine === entry.romanize;
-    const leaf = isBuiltIn ? this.getMemoLeaf(script as EngineScript, dialect, false) : undefined;
+    const isMemoizable = isBuiltIn && (script !== 'chinese' || dialect === 'mandarin');
+    const leaf = isMemoizable
+      ? this.getMemoLeaf(script as EngineScript, dialect, false)
+      : undefined;
     const outLines = Array<string>(lines.length);
     const fallbacks = Array<boolean>(lines.length);
     const missLines: string[] = [];
@@ -131,7 +134,7 @@ class DefaultRomanizer implements Romanizer {
       const index = missIndexes[slot];
       outLines[index] = resolution.text;
       fallbacks[index] = resolution.fallback;
-      if (isBuiltIn && !resolution.fallback) {
+      if (isMemoizable && !resolution.fallback) {
         this.memoSet(script as EngineScript, dialect, missLines[slot], resolution.text);
       }
     };
