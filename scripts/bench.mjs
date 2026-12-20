@@ -89,7 +89,7 @@ const ENGINE_CASES = [
   { name: 'thai', script: 'thai', lines: ['สวัสดี', 'สวัสดี'] },
 ];
 
-const round = (value) => Number(value.toFixed(6));
+const round = (value) => Number(value.toFixed(9));
 
 function summarize(samples) {
   const sorted = [...samples].sort((a, b) => a - b);
