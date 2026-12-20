@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 
 /** Kuromoji package that ships the Japanese dictionary. */
 export const KUROMOJI_PACKAGE = '@sglkc/kuromoji' as const;
@@ -21,6 +21,7 @@ export const KUROMOJI_DICT_FILES = [
   'unk_pos.dat.gz',
 ] as const;
 
+let resolvedDictDir: string | undefined;
 let cachedDictDir: string | undefined;
 
 function resolveFrom(base: string, pkg: string): string {
@@ -33,24 +34,42 @@ function resolveFrom(base: string, pkg: string): string {
   }
 }
 
+function resolveDictDir(): string {
+  if (resolvedDictDir !== undefined) return resolvedDictDir;
+  const analyzerEntry = resolveFrom(import.meta.url, '@sglkc/kuroshiro-analyzer-kuromoji');
+  const kuromojiEntry = resolveFrom(analyzerEntry, KUROMOJI_PACKAGE);
+  resolvedDictDir = resolve(dirname(kuromojiEntry), '..', 'dict');
+  return resolvedDictDir;
+}
+
+/**
+ * Verify every kuromoji dictionary file with one directory read.
+ * Resolution starts from the analyzer so pnpm layouts find its dependency.
+ */
+export function verifyKuromojiDictDir(): string {
+  const dictDir = resolveDictDir();
+  let entries: Set<string>;
+  try {
+    entries = new Set(readdirSync(dictDir));
+  } catch {
+    entries = new Set();
+  }
+  const missing = KUROMOJI_DICT_FILES.filter((file) => !entries.has(file));
+  if (missing.length > 0) {
+    throw new Error(`Kuromoji dictionary at ${dictDir} is missing: ${missing.join(', ')}.`);
+  }
+  return dictDir;
+}
+
 /**
  * Absolute path of the kuromoji `dict/` directory in this installation.
  * Node/build-time only: do not import from the main entry or browser bundles.
- * Resolution starts from the analyzer so pnpm layouts find its dependency.
  */
 export function resolveKuromojiDictDir(): string {
   if (cachedDictDir !== undefined) {
     return cachedDictDir;
   }
 
-  const analyzerEntry = resolveFrom(import.meta.url, '@sglkc/kuroshiro-analyzer-kuromoji');
-  const kuromojiEntry = resolveFrom(analyzerEntry, KUROMOJI_PACKAGE);
-  const dictDir = resolve(dirname(kuromojiEntry), '..', 'dict');
-  const missing = KUROMOJI_DICT_FILES.filter((file) => !existsSync(join(dictDir, file)));
-  if (missing.length > 0) {
-    throw new Error(`Kuromoji dictionary at ${dictDir} is missing: ${missing.join(', ')}.`);
-  }
-
-  cachedDictDir = dictDir;
-  return dictDir;
+  cachedDictDir = verifyKuromojiDictDir();
+  return cachedDictDir;
 }
