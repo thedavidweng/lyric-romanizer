@@ -1,6 +1,7 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 /** Kuromoji package that ships the Japanese dictionary. */
 export const KUROMOJI_PACKAGE = '@sglkc/kuromoji' as const;
@@ -48,13 +49,25 @@ function resolveDictDir(): string {
  */
 export function verifyKuromojiDictDir(): string {
   const dictDir = resolveDictDir();
-  let entries: Set<string>;
+  let entries: Map<string, Dirent>;
   try {
-    entries = new Set(readdirSync(dictDir));
+    entries = new Map(
+      readdirSync(dictDir, { withFileTypes: true }).map((entry) => [entry.name, entry]),
+    );
   } catch {
-    entries = new Set();
+    entries = new Map();
   }
-  const missing = KUROMOJI_DICT_FILES.filter((file) => !entries.has(file));
+  const missing = KUROMOJI_DICT_FILES.filter((file) => {
+    const entry = entries.get(file);
+    if (!entry) return true;
+    if (!entry.isSymbolicLink()) return false;
+    try {
+      statSync(join(dictDir, file));
+      return false;
+    } catch {
+      return true;
+    }
+  });
   if (missing.length > 0) {
     throw new Error(`Kuromoji dictionary at ${dictDir} is missing: ${missing.join(', ')}.`);
   }
