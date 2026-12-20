@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -13,7 +13,7 @@ if (!existsSync(distDetector)) {
   process.exit(1);
 }
 
-const { detectScript, isLatinScript } = await import(distDetector);
+const { detectScript, isLatinScript } = await import(pathToFileURL(distDetector).href);
 
 const ROUNDS = 5;
 const LONG_LENGTH = 12_000;
