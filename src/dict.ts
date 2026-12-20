@@ -1,5 +1,4 @@
 import { readdirSync, statSync } from 'node:fs';
-import type { Dirent } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 
@@ -21,6 +20,8 @@ export const KUROMOJI_DICT_FILES = [
   'unk_map.dat.gz',
   'unk_pos.dat.gz',
 ] as const;
+
+const KUROMOJI_DICT_FILE_SET: Set<string> = new Set(KUROMOJI_DICT_FILES);
 
 let resolvedDictDir: string | undefined;
 let cachedDictDir: string | undefined;
@@ -49,25 +50,25 @@ function resolveDictDir(): string {
  */
 export function verifyKuromojiDictDir(): string {
   const dictDir = resolveDictDir();
-  let entries: Map<string, Dirent>;
+  const entries = new Set<string>();
   try {
-    entries = new Map(
-      readdirSync(dictDir, { withFileTypes: true }).map((entry) => [entry.name, entry]),
-    );
-  } catch {
-    entries = new Map();
-  }
-  const missing = KUROMOJI_DICT_FILES.filter((file) => {
-    const entry = entries.get(file);
-    if (!entry) return true;
-    if (!entry.isSymbolicLink()) return false;
-    try {
-      statSync(join(dictDir, file));
-      return false;
-    } catch {
-      return true;
+    for (const entry of readdirSync(dictDir, { withFileTypes: true })) {
+      if (!KUROMOJI_DICT_FILE_SET.has(entry.name)) continue;
+      if (!entry.isSymbolicLink()) {
+        entries.add(entry.name);
+        continue;
+      }
+      try {
+        statSync(join(dictDir, entry.name));
+        entries.add(entry.name);
+      } catch {
+        // Broken symlinks stay absent, matching existsSync semantics.
+      }
     }
-  });
+  } catch {
+    // An unreadable directory leaves every required file missing.
+  }
+  const missing = KUROMOJI_DICT_FILES.filter((file) => !entries.has(file));
   if (missing.length > 0) {
     throw new Error(`Kuromoji dictionary at ${dictDir} is missing: ${missing.join(', ')}.`);
   }
