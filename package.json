@@ -45,7 +45,7 @@
   },
   "dependencies": {
     "@dehoist/romanize-thai": "^1.0.0",
-    "@indic-transliteration/sanscript": "^1.3.3",
+    "@indic-transliteration/sanscript": "^2.0.0",
     "@romanize/korean": "^0.1.3",
     "@sglkc/kuroshiro": "^1.0.1",
     "@sglkc/kuroshiro-analyzer-kuromoji": "^1.0.1",
