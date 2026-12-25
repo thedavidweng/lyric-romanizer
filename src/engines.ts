@@ -63,15 +63,14 @@ type CyrillicFactory = (config: { preset: 'ru' | 'uk' }) => { transform: (line: 
 const loadPinyin = loadInterop<Pinyin>(() => import('pinyin-pro'), 'pinyin', 'pinyin');
 const loadJyutping = lazy(() => import('to-jyutping'));
 const loadKorean = loadInterop<LineEngine>(
-  () => import('@romanize/korean'),
-  'romanize',
+  () => import('./engine-data/hangul-rr.js'),
+  'romanizeHangulRR',
   'korean romanize',
 );
 const loadThai = loadInterop<LineEngine>(
-  () => import('@dehoist/romanize-thai'),
-  'romanize',
+  () => import('./engine-data/thai-rules.js'),
+  'romanizeThai',
   'thai romanize',
-  true,
 );
 const loadTamil = loadInterop<LineEngine>(
   () => import('tamil-romanizer'),
@@ -198,11 +197,9 @@ export function createDefaultEngines(
     return instance;
   });
 
-  const pinyinFastPath = (line: string): string | Promise<string> => {
-    const loaded = loadPinyin.peek();
-    if (loaded !== undefined) return loaded(line, { toneType: 'symbol', type: 'string' });
-    return loadPinyin().then((pinyin) => pinyin(line, { toneType: 'symbol', type: 'string' }));
-  };
+  const pinyinEngine = syncEngine(loadPinyin, (pinyin, line) =>
+    pinyin(line, { toneType: 'symbol', type: 'string' }),
+  );
 
   const tryJyutping = (jyutping: JyutpingModule, line: string): string | undefined => {
     try {
@@ -225,17 +222,17 @@ export function createDefaultEngines(
     },
     chinese: {
       romanize: (line, context) => {
-        if (context.dialect !== 'cantonese') return pinyinFastPath(line);
+        if (context.dialect !== 'cantonese') return pinyinEngine(line, context);
         const loadedJyutping = loadJyutping.peek();
         if (loadedJyutping !== undefined) {
           const result = tryJyutping(loadedJyutping, line);
           if (result) return result;
-          return pinyinFastPath(line);
+          return pinyinEngine(line, context);
         }
         return (async () => {
           const jyutping = await loadJyutping().catch(() => undefined);
           const result = jyutping ? tryJyutping(jyutping, line) : undefined;
-          return result ?? pinyinFastPath(line);
+          return result ?? pinyinEngine(line, context);
         })();
       },
       warmup: () => Promise.all([loadPinyin(), loadJyutping()]),
