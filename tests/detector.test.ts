@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it } from 'bun:test';
+
 import {
-  NON_LATIN_SCRIPT_RE,
   detectScript,
   isLatinScript,
+  NON_LATIN_SCRIPT_RE,
   requiresExternalRomanization,
 } from '../src/detector.js';
+import type { ScriptType } from '../src/types.js';
 
 describe('detector', () => {
   it('detects japanese', () => {
@@ -61,6 +63,7 @@ describe('NON_LATIN_SCRIPT_RE derivation', () => {
   // contract (the extension content script's latin fast path), so assert
   // byte-for-byte behavioral identity with the legacy literal across the BMP.
   const LEGACY_RE = new RegExp(
+    // eslint-disable-next-line no-misleading-character-class -- the ranges cover whole blocks
     '[\\u3040-\\u30FF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\u0400-\\u04FF\\u0900-\\u0D7F\\u0600-\\u06FF\\u0590-\\u05FF\\u0E00-\\u0E7F]',
   );
 
@@ -144,7 +147,7 @@ describe('detector edge cases', () => {
   });
 
   it('detects every scored and external script', () => {
-    const samples: Array<[string, string]> = [
+    const samples: Array<[ScriptType, string]> = [
       ['japanese', 'こんにちは'],
       ['chinese', '你好'],
       ['korean', '안녕'],

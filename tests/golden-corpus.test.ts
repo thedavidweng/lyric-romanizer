@@ -1,7 +1,8 @@
+import { describe, expect, it, vi } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vite-plus/test';
+
 import { createRomanizer } from '../src/romanizer.js';
-import { UnsupportedRomanizationError, type ScriptType } from '../src/types.js';
+import { type ScriptType, UnsupportedRomanizationError } from '../src/types.js';
 
 vi.mock('@sglkc/kuroshiro-analyzer-kuromoji', () => ({
   default: class MockKuromojiAnalyzer {},
@@ -99,7 +100,7 @@ describe('romanization golden corpus', () => {
       }
 
       const result = await romanizer.romanizeLines(testCase.lines, options);
-      expect(result).toEqual(testCase.expected);
+      expect(result).toEqual(testCase.expected!);
     });
   }
 });

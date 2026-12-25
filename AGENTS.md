@@ -9,4 +9,4 @@
 ## Commands
 
 - Install: `bun install --frozen-lockfile`
-- Checks: `bun run vp check`, `bun run typecheck`, `bun run build`, `bun run test`, `bun run smoke`, `bun run verify`, or `mise run gate`
+- Checks: `bun run check`, `bun run build`, `bun run test`, `bun run smoke`, `bun run verify`, or `mise run gate`

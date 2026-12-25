@@ -35,13 +35,11 @@
   ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
-    "clean": "rm -rf dist",
     "prepack": "bun run build",
-    "typecheck": "tsc -p tsconfig.json",
-    "test": "vp test run",
-    "test:watch": "vp test",
+    "test": "bun test --isolate=modules",
     "smoke": "node scripts/smoke.mjs",
-    "verify": "bun run typecheck && bun run build && bun run test && bun run smoke"
+    "verify": "bun run check && bun run build && bun run test && bun run smoke",
+    "check": "bun lint && bun fmt --check"
   },
   "dependencies": {
     "@dehoist/romanize-thai": "^1.0.0",
@@ -56,9 +54,9 @@
     "transliteration": "^2.7.0"
   },
   "devDependencies": {
+    "@types/bun": "1.5.0",
     "@types/node": "^26.6.5",
-    "typescript": "^7.0.2",
-    "vite-plus": "1.11.0"
+    "typescript": "^7.0.2"
   },
   "keywords": [
     "romanization",
@@ -81,9 +79,5 @@
   "bugs": {
     "url": "https://github.com/thedavidweng/lyric-romanizer/issues"
   },
-  "homepage": "https://github.com/thedavidweng/lyric-romanizer#readme",
-  "overrides": {
-    "toml": "5.0.1",
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.5.1"
-  }
+  "homepage": "https://github.com/thedavidweng/lyric-romanizer#readme"
 }

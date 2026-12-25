@@ -1,2 +1,30 @@
 [install]
-minimumReleaseAge = 86400
+# Give npm a week to catch malicious releases.
+minimumReleaseAge = 604800
+
+[lint]
+typeAware = true
+typeCheck = true
+maxWarnings = 0
+
+# Mocks implement async interfaces and save prototype methods to restore them.
+# `vi.mock` is hoisted only as a bare statement, so its promise stays unmarked.
+[[lint.overrides]]
+files = ["tests/**"]
+
+[lint.overrides.rules]
+"@typescript-eslint/require-await" = "off"
+"@typescript-eslint/unbound-method" = "off"
+"@typescript-eslint/no-floating-promises" = [
+  "error",
+  { allowForKnownSafeCalls = [
+    { from = "package", package = "bun-types", name = ["mock", "doMock"] },
+  ] },
+]
+
+[fmt]
+printWidth = 100
+singleQuote = true
+ignorePatterns = ["*.md", "*.yml", "*.json"]
+sortImports = true
+sortPackageJson = true
