@@ -1,6 +1,7 @@
+import { describe, expect, it } from 'bun:test';
 import { createRequire } from 'node:module';
+
 import { romanize as thaiOracle } from '@dehoist/romanize-thai';
-import { describe, expect, it } from 'vite-plus/test';
 
 import { romanizeHangulRR } from '../src/engine-data/hangul-rr.js';
 import { romanizeThai, THAI_RULES } from '../src/engine-data/thai-rules.js';
