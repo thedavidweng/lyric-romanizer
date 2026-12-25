@@ -1,6 +1,7 @@
+import { describe, expect, it, vi } from 'bun:test';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vite-plus/test';
+
 import { KUROMOJI_DICT_FILES, KUROMOJI_PACKAGE, resolveKuromojiDictDir } from '../src/dict.js';
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -90,7 +91,7 @@ describe('kuromoji dict packaging contract', () => {
     }));
 
     try {
-      readdirMock.mockReturnValueOnce(entries as never);
+      readdirMock.mockReturnValueOnce(entries as unknown as ReturnType<typeof readdirSync>);
       statMock.mockImplementationOnce(() => {
         throw new Error('broken symlink');
       });

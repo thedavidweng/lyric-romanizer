@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 
 const hoisted = vi.hoisted(() => {
   const analyzerCtor = vi.fn(function MockKuromojiAnalyzer(this: { opts: unknown }, opts: unknown) {
@@ -27,7 +27,11 @@ vi.mock('to-jyutping', () => ({
 }));
 
 import { createRomanizer } from '../src/romanizer.js';
-import { UnsupportedRomanizationError, type ScriptType } from '../src/types.js';
+import { type ScriptType, UnsupportedRomanizationError } from '../src/types.js';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 const LOCAL_ENGINE_GOLDENS: ReadonlyArray<readonly [ScriptType, string, string]> = [
   ['chinese', '你好', 'nǐ hǎo'],

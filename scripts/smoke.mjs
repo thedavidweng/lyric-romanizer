@@ -1,4 +1,4 @@
-// Verifies the PUBLISHED build under plain Node ESM — no bundler, no vitest.
+// Verifies the PUBLISHED build under plain Node ESM — no bundler, no test runner.
 // Run after `bun run build`: node scripts/smoke.mjs
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

@@ -1,4 +1,5 @@
 import type Kuroshiro from '@sglkc/kuroshiro';
+
 import type { ExternalScript } from './detector.js';
 import type { RomanizeEngine, RomanizeEngineContext, ScriptType } from './types.js';
 
@@ -94,8 +95,7 @@ const loadCyrillicTranslit = lazy(async () => {
   const mod = await import('cyrillic-to-translit-js');
   const factory = resolved(
     (mod.default ?? (mod as unknown as { default?: CyrillicFactory })) as
-      | CyrillicFactory
-      | undefined,
+      CyrillicFactory | undefined,
     'CyrillicToTranslit',
   );
   return { ru: factory({ preset: 'ru' }), uk: factory({ preset: 'uk' }) };

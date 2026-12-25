@@ -1,18 +1,15 @@
 [tools]
-bun = "1.4.5"
+bun = "1.5.0"
 node = "lts"
-hk = "2.11.0"
+hk = "2.17.0"
 "github:jdx/arbitre" = "3.1.0"
-zizmor = "1.31.1"
+zizmor = "1.33.1"
 
 [hooks]
 postinstall = "hk install --mise"
 
 [tasks.check]
-run = "bun run vp check"
-
-[tasks.typecheck]
-run = "bun run typecheck"
+run = "bun run check"
 
 [tasks.build]
 run = "bun run build"
@@ -46,7 +43,7 @@ fi
 
 [tasks.gate]
 run = [
-  "mise run check ::: typecheck ::: lint-workflows ::: conventions",
+  "mise run check ::: lint-workflows ::: conventions",
   "mise run build",
   "mise run test ::: smoke",
 ]

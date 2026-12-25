@@ -25,24 +25,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.4.4"
-
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: lts/*
+      - name: Set up tools
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       - name: Install
         run: bun install --frozen-lockfile
 
       - name: Check
-        run: bun run vp check
-
-      - name: Typecheck
-        run: bun run typecheck
+        run: bun run check
 
       - name: Build
         run: bun run build
@@ -52,6 +42,6 @@ jobs:
 
       # Exercises the published build under plain Node ESM: every engine's
       # interop chain, the fallback path, and the engine-free ./detector
-      # subpath — none of which vitest (TypeScript source, own resolver) sees.
+      # subpath — none of which `bun test` (TypeScript source, own resolver) sees.
       - name: Smoke test
         run: bun run smoke

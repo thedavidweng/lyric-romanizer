@@ -1,18 +1,18 @@
-import { NON_LATIN_SCRIPT_RE, detectScript } from './detector.js';
+import { detectScript, NON_LATIN_SCRIPT_RE } from './detector.js';
 import {
-  createDefaultEngines,
-  resolveEngineLine,
   type BatchCache,
   type BuiltInEngineEntry,
+  createDefaultEngines,
   type EngineScript,
   type LineResolution,
+  resolveEngineLine,
 } from './engines.js';
 import type {
   RomanizeEngine,
   RomanizeEngineContext,
   RomanizeOptions,
-  RomanizeResult,
   Romanizer,
+  RomanizeResult,
   RomanizerOptions,
   ScriptType,
 } from './types.js';
