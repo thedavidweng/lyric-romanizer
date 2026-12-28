@@ -1,9 +1,9 @@
 [tools]
-bun = "1.5.0"
+bun = "1.5"
 node = "lts"
-hk = "2.17.0"
-"github:jdx/arbitre" = "3.1.0"
-zizmor = "1.33.1"
+hk = "2"
+"github:jdx/arbitre" = "3"
+zizmor = "1"
 
 [hooks]
 postinstall = "hk install --mise"
